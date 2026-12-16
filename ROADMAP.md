@@ -170,7 +170,8 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Saved chat history per agent (private to each user), resumable, listed on the dashboard
 - [x] Cost page: totals, by agent, by model, recent calls
 - [x] E2E test of the full flow
-- [x] Local model via Ollama (llama3.2)
+- [x] Custom APIs: any OpenAI-compatible endpoint (presets: Groq, OpenRouter, Mistral, DeepSeek, Together, LM Studio), edit provider URL/key, add or delete models by hand
+- Ollama support stays in the code, but it is not installed here: local models lack current knowledge
 - [x] Live web research: per-agent "Search the web" (Gemini + Google Search), sources shown under replies
 - [ ] Add a Google Gemini key (free tier) and switch the Researcher to it
 - [ ] Background job queue (BullMQ + Redis) — moved to Phase 2, where pause/stop needs it

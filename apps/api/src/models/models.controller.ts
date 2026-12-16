@@ -169,6 +169,8 @@ export class ModelsController {
   @MinRole('ADMIN')
   async createModel(@Auth() auth: AuthContext, @Body() dto: ModelDto) {
     await this.provider(auth, dto.providerId);
+    if (await this.db.aiModel.findFirst({ where: { providerId: dto.providerId, modelId: dto.modelId } }))
+      throw new BadRequestException('This provider already has a model with that ID');
     const m = await this.db.aiModel.create({
       data: { ...dto, displayName: dto.displayName || dto.modelId, organizationId: auth.organizationId },
     });
@@ -184,6 +186,18 @@ export class ModelsController {
     const updated = await this.db.aiModel.update({ where: { id }, data: dto });
     await this.log(auth, 'model.updated', 'ai_model', id, { ...dto });
     return updated;
+  }
+
+  @Delete('models/:id')
+  @MinRole('ADMIN')
+  async deleteModel(@Auth() auth: AuthContext, @Param('id') id: string) {
+    const m = await this.db.aiModel.findFirst({ where: { id, organizationId: auth.organizationId } });
+    if (!m) throw new NotFoundException('Model not found');
+    const used = await this.db.agentVersion.count({ where: { aiModelId: id } });
+    if (used) throw new BadRequestException('Agents use this model; disable it instead');
+    await this.db.aiModel.delete({ where: { id } });
+    await this.log(auth, 'model.deleted', 'ai_model', id, { modelId: m.modelId });
+    return { ok: true };
   }
 
   @Post('models/:id/test')

@@ -30,6 +30,12 @@ describe('Phase 1: providers, models, agents, gateway (e2e)', () => {
     await owner.post(`/api/providers/${provider.body.id}/sync-models`).expect(201);
     const models = await owner.get('/api/models').expect(200);
     const modelId = models.body[0].id;
+    // Custom models can be added by hand and deleted while unused.
+    const custom = await owner.post('/api/models')
+      .send({ providerId: provider.body.id, modelId: 'my-custom-model', displayName: 'My model', inputPricePerM: 0.5 }).expect(201);
+    await owner.post('/api/models').send({ providerId: provider.body.id, modelId: 'my-custom-model' }).expect(400);
+    await owner.delete(`/api/models/${custom.body.id}`).expect(200);
+
     await owner.patch(`/api/models/${modelId}`).send({ inputPricePerM: 1, outputPricePerM: 2 }).expect(200);
 
     const agent = await owner.post('/api/agents')

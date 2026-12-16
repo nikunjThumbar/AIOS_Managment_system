@@ -28,7 +28,7 @@ export interface RunResult {
 
 export const PROVIDER_LABELS: Record<ProviderType, { label: string; hint: string; needsKey: boolean; defaultUrl?: string }> = {
   ollama: { label: "Ollama (free, local)", hint: "Runs open-source models on this computer. No key needed.", needsKey: false, defaultUrl: "http://localhost:11434" },
-  openai_compatible: { label: "OpenAI-compatible", hint: "Groq, OpenRouter, LM Studio, Together… (several have free tiers). Base URL ends in /v1.", needsKey: true },
+  openai_compatible: { label: "Custom API (OpenAI-compatible)", hint: "Any API that follows the OpenAI format: enter its base URL (usually ending in /v1) and key. Use a preset below or type your own.", needsKey: true },
   google: { label: "Google Gemini (free tier, web search)", hint: "Current Gemini models with live Google Search. Get a free key at aistudio.google.com → Get API key.", needsKey: true },
   openai: { label: "OpenAI", hint: "Paid API key.", needsKey: true },
   anthropic: { label: "Anthropic Claude", hint: "Paid API key.", needsKey: true },
@@ -78,3 +78,13 @@ export function timeAgo(iso: string) {
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   return new Date(iso).toLocaleDateString();
 }
+
+/** Quick-fill presets for the Custom API form. All speak the OpenAI format. */
+export const CUSTOM_API_PRESETS = [
+  { name: "Groq", baseUrl: "https://api.groq.com/openai/v1" },
+  { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
+  { name: "Mistral", baseUrl: "https://api.mistral.ai/v1" },
+  { name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1" },
+  { name: "Together AI", baseUrl: "https://api.together.xyz/v1" },
+  { name: "LM Studio (local)", baseUrl: "http://localhost:1234/v1" },
+];
