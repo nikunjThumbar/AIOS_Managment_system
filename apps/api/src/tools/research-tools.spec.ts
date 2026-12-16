@@ -1,4 +1,4 @@
-import { htmlToText, readPage } from './research-tools.js';
+import { collectSources, htmlToText, readPage } from './research-tools.js';
 
 describe('research tools', () => {
   it('extracts readable text and drops scripts, styles and navigation', () => {
@@ -24,5 +24,23 @@ describe('research tools', () => {
     ['http://user:pass@example.com/', /credentials/],
   ])('refuses to read %s', async (url, message) => {
     await expect(readPage(url)).rejects.toThrow(message);
+  });
+
+  it('lists opened pages, cited search results and provider sources, without duplicates', () => {
+    const trace = {
+      sources: new Map([['https://read.example/a', 'Opened page']]),
+      searchResults: new Map([
+        ['https://news.example/cited', 'Cited result'],
+        ['https://news.example/ignored', 'Not cited'],
+        ['https://read.example/a', 'Also a search hit'],
+      ]),
+    };
+    const answer = 'Battery news (https://news.example/cited). Sources: https://read.example/a';
+    const sources = collectSources(trace, [{ sourceType: 'url', url: 'https://provider.example/x', title: 'From provider' }], answer);
+    expect(sources).toEqual([
+      { url: 'https://read.example/a', title: 'Opened page' },
+      { url: 'https://news.example/cited', title: 'Cited result' },
+      { url: 'https://provider.example/x', title: 'From provider' },
+    ]);
   });
 });

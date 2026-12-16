@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { generateText, isStepCount, type ModelMessage } from 'ai';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { languageModel, webSearchTools } from './provider-adapters.js';
-import { buildResearchTools, type ResearchTrace } from '../tools/research-tools.js';
+import { buildResearchTools, collectSources, type ResearchTrace } from '../tools/research-tools.js';
 
 /** Upper bound on model-tool round trips in one run. */
 const MAX_TOOL_STEPS = 8;
@@ -79,6 +79,8 @@ export class GatewayService {
           temperature: req.temperature ?? undefined,
           maxOutputTokens: req.maxOutputTokens ?? undefined,
           abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+          // Free tiers often return temporary 429/503 "high demand" errors; retry with backoff before giving up.
+          maxRetries: 5,
           ...((req.webSearch || req.tools?.length) && {
             tools: { ...(req.webSearch && webSearchTools(model.provider)), ...buildResearchTools(req.tools ?? [], trace) },
             stopWhen: isStepCount(MAX_TOOL_STEPS),
@@ -91,12 +93,7 @@ export class GatewayService {
         });
         text = result.text;
         // De-duplicated web pages the answer was grounded on.
-        // Sources: pages the tools actually read, plus any the provider's own search reported.
-        const all = new Map(trace.sources);
-        // Search results the answer links to count as sources even if the agent did not open them.
-        for (const [url, title] of trace.searchResults) if (!all.has(url) && text.includes(url)) all.set(url, title);
-        for (const src of result.sources) if (src.sourceType === 'url' && !all.has(src.url)) all.set(src.url, src.title);
-        sources = [...all].map(([url, title]) => ({ url, title }));
+        sources = collectSources(trace, result.sources, text);
         inputTokens = result.usage.inputTokens ?? 0;
         outputTokens = result.usage.outputTokens ?? 0;
       }

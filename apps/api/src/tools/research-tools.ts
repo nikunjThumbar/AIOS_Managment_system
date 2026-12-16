@@ -349,3 +349,18 @@ export function buildResearchTools(names: string[], trace: ResearchTrace) {
 
   return tools;
 }
+
+/**
+ * The sources shown under a reply: pages the agent opened, search results its answer links to
+ * (it often cites a result without opening it), and any sources the provider's own search reported.
+ */
+export function collectSources(
+  trace: Pick<ResearchTrace, 'sources' | 'searchResults'>,
+  providerSources: { sourceType: string; url?: string; title?: string }[],
+  answer: string,
+) {
+  const all = new Map(trace.sources);
+  for (const [url, title] of trace.searchResults) if (!all.has(url) && answer.includes(url)) all.set(url, title);
+  for (const src of providerSources) if (src.sourceType === 'url' && src.url && !all.has(src.url)) all.set(src.url, src.title);
+  return [...all].map(([url, title]) => ({ url, title }));
+}
