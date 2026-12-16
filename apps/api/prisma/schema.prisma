@@ -131,6 +131,7 @@ model AgentVersion {
   temperature     Float?
   maxOutputTokens Int?
   webSearch       Boolean     @default(false) // live Google Search grounding (Gemini models)
+  reasoning       String? // low | medium | high; null = model default (applied to Gemini thinking models)
   changeNote      String?
   createdById     String
   createdAt       DateTime    @default(now())

@@ -4,7 +4,7 @@ import type { FormEvent } from "react";
 import type { AiModel } from "@/lib/types";
 
 export interface AgentConfig {
-  instructions: string; aiModelId: string; temperature?: number; maxOutputTokens?: number; webSearch?: boolean;
+  instructions: string; aiModelId: string; temperature?: number; maxOutputTokens?: number; webSearch?: boolean; reasoning?: string;
 }
 
 /** Shared fields for creating an agent and for saving a new version. */
@@ -32,6 +32,16 @@ export function AgentConfigFields({ models, defaults }: { models: AiModel[]; def
           <label className="label" htmlFor="maxOutputTokens">Max output tokens</label>
           <input className="input" id="maxOutputTokens" name="maxOutputTokens" type="number" min={1} defaultValue={defaults?.maxOutputTokens ?? ""} placeholder="Model default" />
         </div>
+      </div>
+      <div className="sm:w-1/3">
+        <label className="label" htmlFor="reasoning">Reasoning effort</label>
+        <select className="input" id="reasoning" name="reasoning" defaultValue={defaults?.reasoning ?? ""}>
+          <option value="">Model default</option>
+          <option value="low">Low (fastest)</option>
+          <option value="medium">Medium</option>
+          <option value="high">High (deepest, slowest)</option>
+        </select>
+        <p className="mt-1 text-xs text-zinc-500">How long the model thinks before answering. Applies to Gemini models.</p>
       </div>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="webSearch" defaultChecked={defaults?.webSearch} className="mt-0.5" />

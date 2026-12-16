@@ -20,6 +20,8 @@ export interface GenerateRequest {
   userId?: string;
   /** Let the model search the web (only providers with a built-in search tool). */
   webSearch?: boolean;
+  /** How hard the model "thinks" before answering; lower is faster. */
+  reasoning?: string | null;
   source: 'playground' | 'test' | 'workflow' | 'api';
 }
 
@@ -67,6 +69,9 @@ export class GatewayService {
           maxOutputTokens: req.maxOutputTokens ?? undefined,
           abortSignal: AbortSignal.timeout(300_000), // local CPU models are slow
           ...(req.webSearch && { tools: webSearchTools(model.provider) }),
+          ...(req.reasoning && model.provider.type === 'google' && {
+            providerOptions: { google: { thinkingConfig: { thinkingLevel: req.reasoning } } },
+          }),
         });
         text = result.text;
         // De-duplicated web pages the answer was grounded on.

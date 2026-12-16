@@ -22,6 +22,7 @@ class VersionConfigDto {
   @IsOptional() @IsNumber() @Min(0) @Max(2) temperature?: number;
   @IsOptional() @IsInt() @Min(1) maxOutputTokens?: number;
   @IsOptional() @IsBoolean() webSearch?: boolean;
+  @IsOptional() @IsIn(['low', 'medium', 'high']) reasoning?: 'low' | 'medium' | 'high';
   @IsOptional() @IsString() changeNote?: string;
 }
 
@@ -211,6 +212,7 @@ export class AgentsController {
       temperature: v.temperature,
       maxOutputTokens: v.maxOutputTokens,
       webSearch: v.webSearch,
+      reasoning: v.reasoning,
       agentId: a.id,
       agentVersionId: v.id,
       userId: auth.userId,

@@ -14,7 +14,7 @@ export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "RETIRED";
 
 export interface AgentVersion {
   id: string; version: number; instructions: string; aiModelId: string; temperature: number | null;
-  maxOutputTokens: number | null; webSearch: boolean; changeNote: string | null; createdAt: string; aiModel: { id: string; displayName: string };
+  maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; changeNote: string | null; createdAt: string; aiModel: { id: string; displayName: string };
 }
 
 export interface Agent {
