@@ -1,8 +1,9 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Post } from '@nestjs/common';
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.js';
 import { GatewayService } from '../models/gateway.service.js';
+import { TOOL_NAMES } from '../tools/research-tools.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
 
 export const AGENT_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'RETIRED'] as const;
@@ -22,7 +23,8 @@ class VersionConfigDto {
   @IsOptional() @IsNumber() @Min(0) @Max(2) temperature?: number;
   @IsOptional() @IsInt() @Min(1) maxOutputTokens?: number;
   @IsOptional() @IsBoolean() webSearch?: boolean;
-  @IsOptional() @IsIn(['low', 'medium', 'high']) reasoning?: 'low' | 'medium' | 'high';
+  @IsOptional() @IsIn(['minimal', 'low', 'medium', 'high']) reasoning?: 'minimal' | 'low' | 'medium' | 'high';
+  @IsOptional() @IsArray() @IsIn(TOOL_NAMES, { each: true }) tools?: string[];
   @IsOptional() @IsString() changeNote?: string;
 }
 
@@ -201,18 +203,24 @@ export class AgentsController {
       history = past.reverse() as typeof history;
     }
 
+    const tools = Array.isArray(v.tools) ? (v.tools as string[]) : [];
     const result = await this.gateway.generate({
       organizationId: auth.organizationId,
       aiModelId: v.aiModelId,
       system:
         `You are ${a.name}, ${a.role}. Today's date is ${new Date().toISOString().slice(0, 10)}.` +
-        (v.webSearch ? ' You can search the web: use it for anything current, and cite your sources.' : '') +
+        (v.webSearch || tools.length
+          ? ' You can research the web with your tools: for anything current or factual, search first, read the best sources, ' +
+            'then answer and cite the sources you used. End with a "Sources" list giving the full URL of each source. ' +
+            'Never invent sources, URLs or statistics.'
+          : '') +
         `\n\n${v.instructions}`,
       messages: [...history, { role: 'user', content: dto.message }],
       temperature: v.temperature,
       maxOutputTokens: v.maxOutputTokens,
       webSearch: v.webSearch,
       reasoning: v.reasoning,
+      tools,
       agentId: a.id,
       agentVersionId: v.id,
       userId: auth.userId,
@@ -223,6 +231,7 @@ export class AgentsController {
       model: result.model, version: v.version, inputTokens: result.inputTokens,
       outputTokens: result.outputTokens, costUsd: result.costUsd, latencyMs: result.latencyMs,
       sources: result.sources,
+      steps: result.steps,
     };
     const conversationId = await this.db.$transaction(async (tx) => {
       const convoId =
@@ -236,7 +245,7 @@ export class AgentsController {
       await tx.conversationMessage.create({ data: { conversationId: convoId, role: 'user', content: dto.message } });
       // +1 ms keeps the reply ordered after the question even on coarse clocks.
       await tx.conversationMessage.create({
-        data: { conversationId: convoId, role: 'assistant', content: result.text, meta, createdAt: new Date(Date.now() + 1) },
+        data: { conversationId: convoId, role: 'assistant', content: result.text, meta: meta as object, createdAt: new Date(Date.now() + 1) },
       });
       await tx.conversation.update({ where: { id: convoId }, data: { updatedAt: new Date() } });
       return convoId;

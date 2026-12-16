@@ -1,7 +1,13 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { generateText, type ModelMessage } from 'ai';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { generateText, isStepCount, type ModelMessage } from 'ai';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { languageModel, webSearchTools } from './provider-adapters.js';
+import { buildResearchTools, type ResearchTrace } from '../tools/research-tools.js';
+
+/** Upper bound on model-tool round trips in one run. */
+const MAX_TOOL_STEPS = 8;
+/** Whole-call limit: one answer, or a full research run with several tool steps. */
+const CALL_TIMEOUT_MS = 10 * 60_000;
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -22,6 +28,8 @@ export interface GenerateRequest {
   webSearch?: boolean;
   /** How hard the model "thinks" before answering; lower is faster. */
   reasoning?: string | null;
+  /** AIOS research tools the model may call (web_search, read_page, wikipedia). */
+  tools?: string[];
   source: 'playground' | 'test' | 'workflow' | 'api';
 }
 
@@ -33,6 +41,8 @@ const estimateTokens = (s: string) => Math.ceil(s.length / 4);
  */
 @Injectable()
 export class GatewayService {
+  private readonly log = new Logger('Gateway');
+
   constructor(private readonly db: PrismaService) {}
 
   async generate(req: GenerateRequest) {
@@ -49,6 +59,7 @@ export class GatewayService {
     const started = Date.now();
     let text = '';
     let sources: { url: string; title?: string }[] = [];
+    const trace: ResearchTrace = { steps: [], sources: new Map(), searchResults: new Map() };
     let inputTokens = 0;
     let outputTokens = 0;
     let error: string | undefined;
@@ -67,18 +78,25 @@ export class GatewayService {
           messages: req.messages as ModelMessage[],
           temperature: req.temperature ?? undefined,
           maxOutputTokens: req.maxOutputTokens ?? undefined,
-          abortSignal: AbortSignal.timeout(300_000), // local CPU models are slow
-          ...(req.webSearch && { tools: webSearchTools(model.provider) }),
+          abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+          ...((req.webSearch || req.tools?.length) && {
+            tools: { ...(req.webSearch && webSearchTools(model.provider)), ...buildResearchTools(req.tools ?? [], trace) },
+            stopWhen: isStepCount(MAX_TOOL_STEPS),
+            onStepEnd: ({ toolCalls }: { toolCalls: { toolName: string }[] }) =>
+              this.log.log(`${model.modelId} step done at ${((Date.now() - started) / 1000).toFixed(1)}s; tools: ${toolCalls.map((c) => c.toolName).join(', ') || 'none (final answer)'}`),
+          }),
           ...(req.reasoning && model.provider.type === 'google' && {
             providerOptions: { google: { thinkingConfig: { thinkingLevel: req.reasoning } } },
           }),
         });
         text = result.text;
         // De-duplicated web pages the answer was grounded on.
-        const seen = new Set<string>();
-        sources = result.sources.flatMap((src) =>
-          src.sourceType === 'url' && !seen.has(src.url) && seen.add(src.url) ? [{ url: src.url, title: src.title }] : [],
-        );
+        // Sources: pages the tools actually read, plus any the provider's own search reported.
+        const all = new Map(trace.sources);
+        // Search results the answer links to count as sources even if the agent did not open them.
+        for (const [url, title] of trace.searchResults) if (!all.has(url) && text.includes(url)) all.set(url, title);
+        for (const src of result.sources) if (src.sourceType === 'url' && !all.has(src.url)) all.set(src.url, src.title);
+        sources = [...all].map(([url, title]) => ({ url, title }));
         inputTokens = result.usage.inputTokens ?? 0;
         outputTokens = result.usage.outputTokens ?? 0;
       }
@@ -106,6 +124,6 @@ export class GatewayService {
     });
 
     if (error) throw new BadRequestException(`Model call failed: ${error}`);
-    return { text, sources, callId: call.id, model: model.displayName, inputTokens, outputTokens, costUsd, latencyMs };
+    return { text, sources, steps: trace.steps, callId: call.id, model: model.displayName, inputTokens, outputTokens, costUsd, latencyMs };
   }
 }

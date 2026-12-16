@@ -14,7 +14,7 @@ export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "RETIRED";
 
 export interface AgentVersion {
   id: string; version: number; instructions: string; aiModelId: string; temperature: number | null;
-  maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; changeNote: string | null; createdAt: string; aiModel: { id: string; displayName: string };
+  maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; tools: string[] | null; changeNote: string | null; createdAt: string; aiModel: { id: string; displayName: string };
 }
 
 export interface Agent {
@@ -23,13 +23,13 @@ export interface Agent {
 }
 
 export interface RunResult {
-  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; sources: Source[];
+  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; sources: Source[]; steps: ResearchStep[];
 }
 
 export const PROVIDER_LABELS: Record<ProviderType, { label: string; hint: string; needsKey: boolean; defaultUrl?: string }> = {
   ollama: { label: "Ollama (free, local)", hint: "Runs open-source models on this computer. No key needed.", needsKey: false, defaultUrl: "http://localhost:11434" },
   openai_compatible: { label: "Custom API (OpenAI-compatible)", hint: "Any API that follows the OpenAI format: enter its base URL (usually ending in /v1) and key. Use a preset below or type your own.", needsKey: true },
-  google: { label: "Google Gemini (free tier, web search)", hint: "Current Gemini models with live Google Search. Get a free key at aistudio.google.com → Get API key.", needsKey: true },
+  google: { label: "Google Gemini (free tier)", hint: "Current Gemini models. Get a free key at aistudio.google.com → Get API key. Give agents the Research tools for web research.", needsKey: true },
   openai: { label: "OpenAI", hint: "Paid API key.", needsKey: true },
   anthropic: { label: "Anthropic Claude", hint: "Paid API key.", needsKey: true },
   mock: { label: "Mock (offline testing)", hint: "Echo model for testing without any AI service.", needsKey: false },
@@ -45,7 +45,7 @@ export const STATUS_STYLE: Record<AgentStatus, string> = {
 export const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? `$${n.toFixed(5)}` : `$${n.toFixed(2)}`);
 
 export const AGENT_TEMPLATES = [
-  { name: "Researcher", role: "a research specialist", instructions: "Research the topic you are given. List key facts, sources to check, and open questions. Be accurate and say when you are unsure." },
+  { name: "Researcher", role: "a research specialist", tools: ["web_search", "read_page", "wikipedia"], instructions: "Research the topic you are given. Search first, read the most relevant sources, then give a clear summary with key facts, dates and open questions. Cite every source you used. Be accurate and say when you are unsure." },
   { name: "Analyst", role: "a business analyst", instructions: "Analyse the information you are given. Identify patterns, risks and opportunities. Finish with 3 clear recommendations." },
   { name: "Writer", role: "a professional writer", instructions: "Turn the material you are given into clear, well-structured text for a business audience. Use headings and short paragraphs." },
   { name: "Reviewer", role: "a quality reviewer", instructions: "Review the text you are given for accuracy, clarity and completeness. List problems found and suggest specific fixes." },
@@ -56,7 +56,16 @@ export interface Source { url: string; title?: string }
 export interface CallMeta {
   model: string; version: number; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number;
   sources?: Source[];
+  steps?: ResearchStep[];
 }
+
+export interface ResearchStep { tool: string; input: string; ok: boolean; detail?: string }
+
+export const AGENT_TOOLS = [
+  { name: "web_search", label: "Web search", hint: "Find current pages and news (free: Bing News + Wikipedia; better with a Tavily or Brave key)" },
+  { name: "read_page", label: "Read web pages", hint: "Open a page and read its text to check facts" },
+  { name: "wikipedia", label: "Wikipedia", hint: "Background facts, definitions and history" },
+];
 
 export interface ConversationSummary {
   id: string; title: string; updatedAt: string; agentId: string; agent: { name: string }; _count: { messages: number };

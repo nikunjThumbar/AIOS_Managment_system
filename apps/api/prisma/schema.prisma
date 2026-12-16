@@ -132,6 +132,7 @@ model AgentVersion {
   maxOutputTokens Int?
   webSearch       Boolean     @default(false) // live Google Search grounding (Gemini models)
   reasoning       String? // low | medium | high; null = model default (applied to Gemini thinking models)
+  tools           Json? // AIOS tools the agent may call, e.g. ["web_search","read_page","wikipedia"]
   changeNote      String?
   createdById     String
   createdAt       DateTime    @default(now())

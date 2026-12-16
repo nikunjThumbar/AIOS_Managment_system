@@ -3,8 +3,8 @@ import type { NextConfig } from "next";
 const API_URL = process.env.API_URL ?? "http://localhost:4000";
 
 const nextConfig: NextConfig = {
-  // Local models can take minutes to answer; the default 30s proxy timeout is too short.
-  experimental: { proxyTimeout: 300_000 },
+  // Slow models and multi-step research can take minutes; the default 30s proxy timeout is too short.
+  experimental: { proxyTimeout: 660_000 },
   turbopack: {
     rules: { "*.css": { loaders: ["@tailwindcss/turbopack"] } },
   },

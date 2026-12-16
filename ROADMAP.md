@@ -173,7 +173,10 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Custom APIs: any OpenAI-compatible endpoint (presets: Groq, OpenRouter, Mistral, DeepSeek, Together, LM Studio), edit provider URL/key, add or delete models by hand
 - Ollama support stays in the code, but it is not installed here: local models lack current knowledge
 - [x] Live web research: per-agent "Search the web" (Gemini + Google Search), sources shown under replies
-- [ ] Add a Google Gemini key (free tier) and switch the Researcher to it
+- [x] Gemini (free tier) connected; Researcher runs on gemini-3.5-flash
+- [x] **Research tools (started from Phase 2):** web_search (Bing News + Wikipedia free; Tavily/Brave with a key), read_page (with private-network protection), wikipedia; multi-step tool use, "Research steps" and sources shown under replies
+- [x] Per-agent reasoning effort (Gemini thinking level)
+- [ ] Faster research: free Gemini keys are rate-limited (some steps wait minutes); a search-API key or billing removes most waiting
 - [ ] Background job queue (BullMQ + Redis) — moved to Phase 2, where pause/stop needs it
 
 ### Phase 2 — Control + Security (weeks 4–5) · *modules 6, 8*

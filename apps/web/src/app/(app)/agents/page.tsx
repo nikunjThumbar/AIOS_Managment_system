@@ -62,7 +62,7 @@ export default function AgentsPage() {
             <div><label className="label" htmlFor="role">Role</label><input className="input" id="role" name="role" required minLength={2} defaultValue={t?.role} placeholder="e.g. a research specialist" /></div>
           </div>
           <div><label className="label" htmlFor="description">Description (optional)</label><input className="input" id="description" name="description" /></div>
-          <AgentConfigFields models={models} defaults={{ instructions: t?.instructions }} />
+          <AgentConfigFields models={models} defaults={{ instructions: t?.instructions, tools: t?.tools }} />
           <div className="flex justify-end"><button className="btn">Create agent (as Draft)</button></div>
         </form>
       )}
