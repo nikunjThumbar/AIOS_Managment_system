@@ -1,0 +1,15 @@
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+*.db
+*.db-journal
+apps/api/src/generated/
+next-env.d.ts
+.claude/settings.local.json
+apps/api/.agents/
+apps/api/.windsurf/
+apps/api/.claude/
+apps/api/skills-lock.json

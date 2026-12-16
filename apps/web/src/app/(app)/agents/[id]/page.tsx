@@ -1,0 +1,257 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, Pause, Play, Archive, Send, RotateCcw, Trash, Plus, MessageSquare, Globe } from "lucide-react";
+import { api, hasRole } from "@/lib/api";
+import { useSession } from "@/components/session";
+import { ErrorBox, Empty } from "@/components/ui";
+import { AgentConfigFields, readConfig } from "@/components/agent-config-form";
+import {
+  STATUS_STYLE, metaLine, timeAgo,
+  type Agent, type AgentStatus, type AiModel, type ConversationDetail, type ConversationSummary, type RunResult, type Source,
+} from "@/lib/types";
+
+type Msg = { role: "user" | "assistant"; content: string; meta?: string; sources?: Source[] };
+
+const NEXT: Record<AgentStatus, { to: AgentStatus; label: string; icon: React.ElementType }[]> = {
+  DRAFT: [{ to: "ACTIVE", label: "Activate", icon: Play }, { to: "RETIRED", label: "Retire", icon: Archive }],
+  ACTIVE: [{ to: "PAUSED", label: "Pause", icon: Pause }, { to: "RETIRED", label: "Retire", icon: Archive }],
+  PAUSED: [{ to: "ACTIVE", label: "Resume", icon: Play }, { to: "RETIRED", label: "Retire", icon: Archive }],
+  RETIRED: [],
+};
+
+export default function AgentDetail() {
+  const { id } = useParams<{ id: string }>();
+  const me = useSession();
+  const canEdit = hasRole(me.role, "OPERATOR");
+  const [agent, setAgent] = useState<Agent | null>(null);
+  const [models, setModels] = useState<AiModel[]>([]);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [chat, setChat] = useState<Msg[]>([]);
+  const [running, setRunning] = useState(false);
+  const [convos, setConvos] = useState<ConversationSummary[]>([]);
+  const router = useRouter();
+  const convoId = useSearchParams().get("c"); // the open chat lives in the URL, so it can be linked and reopened
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(
+    () => Promise.all([api<Agent>(`/agents/${id}`), api<AiModel[]>("/models")]).then(([a, m]) => { setAgent(a); setModels(m); }),
+    [id],
+  );
+  const loadConvos = useCallback(
+    () => api<ConversationSummary[]>(`/conversations?agentId=${id}`).then(setConvos),
+    [id],
+  );
+  useEffect(() => { load().catch((e: Error) => setError(e.message)); }, [load]);
+  useEffect(() => { loadConvos().catch((e: Error) => setError(e.message)); }, [loadConvos]);
+
+  // Open the chat named in the URL (or an empty one).
+  useEffect(() => {
+    if (!convoId) {
+      setChat([]); // eslint-disable-line react-hooks/set-state-in-effect -- reset when leaving a chat
+      return;
+    }
+    let cancelled = false;
+    api<ConversationDetail>(`/conversations/${convoId}`)
+      .then((c) => {
+        if (!cancelled) setChat(c.messages.map((m) => ({ role: m.role, content: m.content, meta: m.meta ? metaLine(m.meta) : undefined, sources: m.meta?.sources })));
+      })
+      .catch((e: Error) => setError(e.message));
+    return () => { cancelled = true; };
+  }, [convoId]);
+
+  const openChat = (cid: string | null) => router.replace(cid ? `/agents/${id}?c=${cid}` : `/agents/${id}`, { scroll: false });
+
+  async function deleteChat(cid: string) {
+    if (!confirm("Delete this chat? This cannot be undone.")) return;
+    setError("");
+    try {
+      await api(`/conversations/${cid}`, { method: "DELETE" });
+      if (cid === convoId) openChat(null);
+      await loadConvos();
+    } catch (e) { setError((e as Error).message); }
+  }
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chat]);
+
+  async function act(fn: () => Promise<unknown>) {
+    setError("");
+    try { await fn(); await load(); } catch (e) { setError((e as Error).message); }
+  }
+
+  function changeStatus(to: AgentStatus) {
+    if (to === "RETIRED" && !confirm("Retiring is permanent. Continue?")) return;
+    act(() => api(`/agents/${id}/status`, { method: "POST", json: { status: to } }));
+  }
+
+  function saveVersion(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const body = readConfig(e);
+    act(async () => { await api(`/agents/${id}/versions`, { method: "POST", json: body }); setEditing(false); });
+  }
+
+  async function send(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const text = String(new FormData(form).get("message") ?? "").trim();
+    if (!text) return;
+    form.reset();
+    const history: Msg[] = [...chat, { role: "user", content: text }];
+    setChat(history);
+    setRunning(true);
+    setError("");
+    try {
+      const r = await api<RunResult>(`/agents/${id}/run`, {
+        method: "POST",
+        json: { message: text, ...(convoId && { conversationId: convoId }) },
+      });
+      setChat([...history, { role: "assistant", content: r.text, meta: metaLine(r), sources: r.sources }]);
+      if (r.conversationId !== convoId) openChat(r.conversationId);
+      loadConvos().catch(() => {});
+    } catch (err) {
+      setError((err as Error).message);
+      setChat(chat);
+    } finally { setRunning(false); }
+  }
+
+  if (!agent) return error ? <ErrorBox error={error} /> : <Empty>Loading…</Empty>;
+  const current = agent.versions?.find((v) => v.id === agent.currentVersionId);
+  const runnable = agent.status === "DRAFT" || agent.status === "ACTIVE";
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <Link href="/agents" className="btn-ghost -ml-3"><ArrowLeft size={16} /> All agents</Link>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-3 text-2xl font-semibold">{agent.name} <span className={`badge ${STATUS_STYLE[agent.status]}`}>{agent.status}</span></h1>
+          <p className="text-sm text-zinc-500">{agent.role}{agent.description ? ` · ${agent.description}` : ""}</p>
+        </div>
+        {canEdit && (
+          <div className="flex gap-2">
+            {NEXT[agent.status].map((n) => (
+              <button key={n.to} className={n.to === "RETIRED" ? "btn-ghost text-red-600" : "btn"} onClick={() => changeStatus(n.to)}>
+                <n.icon size={16} /> {n.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <ErrorBox error={error} />
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        <div className="space-y-6 lg:col-span-2">
+          <section className="card">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="font-medium">Chats</h2>
+              {runnable && canEdit && <button className="btn-ghost" onClick={() => openChat(null)}><Plus size={14} /> New chat</button>}
+            </div>
+            {convos.length === 0 ? <p className="py-2 text-sm text-zinc-500">No saved chats yet. Your conversations are saved here automatically.</p> : (
+              <ul className="max-h-64 space-y-0.5 overflow-y-auto">
+                {convos.map((c) => (
+                  <li key={c.id} className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm ${c.id === convoId ? "bg-indigo-50 dark:bg-indigo-950" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}>
+                    <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => openChat(c.id)}>
+                      <MessageSquare size={14} className="shrink-0 text-zinc-400" />
+                      <span className="truncate">{c.title}</span>
+                      <span className="ml-auto shrink-0 text-xs text-zinc-500">{timeAgo(c.updatedAt)}</span>
+                    </button>
+                    <button className="text-zinc-400 opacity-0 group-hover:opacity-100 hover:text-red-600" onClick={() => deleteChat(c.id)} aria-label={`Delete chat ${c.title}`}>
+                      <Trash size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-medium">Configuration <span className="badge ml-1">v{current?.version}</span></h2>
+              {canEdit && agent.status !== "RETIRED" && !editing && <button className="btn-ghost" onClick={() => setEditing(true)}>Edit</button>}
+            </div>
+            {editing && current ? (
+              <form onSubmit={saveVersion} className="space-y-3">
+                <AgentConfigFields models={models} defaults={{
+                  instructions: current.instructions, aiModelId: current.aiModelId,
+                  temperature: current.temperature ?? undefined, maxOutputTokens: current.maxOutputTokens ?? undefined, webSearch: current.webSearch,
+                }} />
+                <input className="input" name="changeNote" placeholder="What changed? (optional)" aria-label="Change note" />
+                <div className="flex justify-end gap-2">
+                  <button type="button" className="btn-ghost" onClick={() => setEditing(false)}>Cancel</button>
+                  <button className="btn">Save as v{(agent.versions?.[0]?.version ?? 0) + 1}</button>
+                </div>
+              </form>
+            ) : current && (
+              <dl className="space-y-2 text-sm">
+                <div><dt className="text-xs text-zinc-500">Model</dt><dd>{current.aiModel.displayName}</dd></div>
+                <div><dt className="text-xs text-zinc-500">Web search</dt><dd>{current.webSearch ? "On (Google Search)" : "Off"}</dd></div>
+                <div><dt className="text-xs text-zinc-500">Temperature / max tokens</dt><dd>{current.temperature ?? "default"} / {current.maxOutputTokens ?? "default"}</dd></div>
+                <div><dt className="text-xs text-zinc-500">Instructions</dt><dd className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">{current.instructions}</dd></div>
+              </dl>
+            )}
+          </section>
+
+          <section className="card">
+            <h2 className="mb-2 font-medium">Version history</h2>
+            <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+              {agent.versions?.map((v) => (
+                <li key={v.id} className="flex items-center justify-between gap-2 py-2">
+                  <div>
+                    <p>v{v.version} · {v.aiModel.displayName} {v.id === agent.currentVersionId && <span className="badge ml-1">current</span>}</p>
+                    <p className="text-xs text-zinc-500">{v.changeNote ?? "No note"} · {new Date(v.createdAt).toLocaleString()}</p>
+                  </div>
+                  {canEdit && agent.status !== "RETIRED" && v.id !== agent.currentVersionId && (
+                    <button className="btn-ghost" onClick={() => act(() => api(`/agents/${id}/versions/${v.id}/activate`, { method: "POST" }))}>
+                      <RotateCcw size={14} /> Roll back
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        <section className="card flex h-[600px] flex-col lg:col-span-3">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-medium">Playground</h2>
+            {convoId && <span className="truncate text-xs text-zinc-500">{convos.find((c) => c.id === convoId)?.title}</span>}
+          </div>
+          <div className="flex-1 space-y-3 overflow-y-auto">
+            {chat.length === 0 && <Empty>{runnable ? "Send a message to test this agent. Every call is logged with its tokens and cost." : `This agent is ${agent.status.toLowerCase()} and cannot run.`}</Empty>}
+            {chat.map((m, i) => (
+              <div key={i} className={m.role === "user" ? "ml-10 rounded-xl bg-indigo-600 px-3 py-2 text-sm text-white" : "mr-10 rounded-xl bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800"}>
+                <p className="whitespace-pre-wrap">{m.content}</p>
+                {m.sources && m.sources.length > 0 && (
+                  <div className="mt-2 border-t border-zinc-200 pt-2 dark:border-zinc-700">
+                    <p className="mb-1 flex items-center gap-1 text-xs font-medium text-zinc-500"><Globe size={12} /> Sources</p>
+                    <ol className="list-decimal space-y-0.5 pl-5 text-xs">
+                      {m.sources.map((s) => (
+                        <li key={s.url}>
+                          <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline dark:text-indigo-400">
+                            {s.title || new URL(s.url).hostname}
+                          </a>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+                {m.meta && <p className="mt-1 text-xs text-zinc-500">{m.meta}</p>}
+              </div>
+            ))}
+            {running && <p className="text-sm text-zinc-500">Thinking…</p>}
+            <div ref={endRef} />
+          </div>
+          {canEdit && runnable && (
+            <form onSubmit={send} className="mt-3 flex gap-2">
+              <input className="input" name="message" placeholder="Message the agent…" autoComplete="off" disabled={running} aria-label="Message" />
+              <button className="btn" disabled={running} aria-label="Send"><Send size={16} /></button>
+            </form>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

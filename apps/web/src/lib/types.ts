@@ -1,0 +1,80 @@
+export type ProviderType = "ollama" | "openai_compatible" | "openai" | "anthropic" | "google" | "mock";
+
+export interface Provider {
+  id: string; name: string; type: ProviderType; baseUrl: string | null;
+  enabled: boolean; hasApiKey: boolean; _count: { models: number };
+}
+
+export interface AiModel {
+  id: string; modelId: string; displayName: string; inputPricePerM: number; outputPricePerM: number;
+  enabled: boolean; provider: { id: string; name: string; type: ProviderType; enabled: boolean };
+}
+
+export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "RETIRED";
+
+export interface AgentVersion {
+  id: string; version: number; instructions: string; aiModelId: string; temperature: number | null;
+  maxOutputTokens: number | null; webSearch: boolean; changeNote: string | null; createdAt: string; aiModel: { id: string; displayName: string };
+}
+
+export interface Agent {
+  id: string; name: string; role: string; description: string | null; status: AgentStatus;
+  currentVersionId: string | null; updatedAt: string; version?: number; model?: string; versions?: AgentVersion[];
+}
+
+export interface RunResult {
+  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; sources: Source[];
+}
+
+export const PROVIDER_LABELS: Record<ProviderType, { label: string; hint: string; needsKey: boolean; defaultUrl?: string }> = {
+  ollama: { label: "Ollama (free, local)", hint: "Runs open-source models on this computer. No key needed.", needsKey: false, defaultUrl: "http://localhost:11434" },
+  openai_compatible: { label: "OpenAI-compatible", hint: "Groq, OpenRouter, LM Studio, Together… (several have free tiers). Base URL ends in /v1.", needsKey: true },
+  google: { label: "Google Gemini (free tier, web search)", hint: "Current Gemini models with live Google Search. Get a free key at aistudio.google.com → Get API key.", needsKey: true },
+  openai: { label: "OpenAI", hint: "Paid API key.", needsKey: true },
+  anthropic: { label: "Anthropic Claude", hint: "Paid API key.", needsKey: true },
+  mock: { label: "Mock (offline testing)", hint: "Echo model for testing without any AI service.", needsKey: false },
+};
+
+export const STATUS_STYLE: Record<AgentStatus, string> = {
+  DRAFT: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300",
+  ACTIVE: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  PAUSED: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+  RETIRED: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
+};
+
+export const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? `$${n.toFixed(5)}` : `$${n.toFixed(2)}`);
+
+export const AGENT_TEMPLATES = [
+  { name: "Researcher", role: "a research specialist", instructions: "Research the topic you are given. List key facts, sources to check, and open questions. Be accurate and say when you are unsure." },
+  { name: "Analyst", role: "a business analyst", instructions: "Analyse the information you are given. Identify patterns, risks and opportunities. Finish with 3 clear recommendations." },
+  { name: "Writer", role: "a professional writer", instructions: "Turn the material you are given into clear, well-structured text for a business audience. Use headings and short paragraphs." },
+  { name: "Reviewer", role: "a quality reviewer", instructions: "Review the text you are given for accuracy, clarity and completeness. List problems found and suggest specific fixes." },
+];
+
+export interface Source { url: string; title?: string }
+
+export interface CallMeta {
+  model: string; version: number; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number;
+  sources?: Source[];
+}
+
+export interface ConversationSummary {
+  id: string; title: string; updatedAt: string; agentId: string; agent: { name: string }; _count: { messages: number };
+}
+
+export interface ConversationDetail {
+  id: string; title: string; agent: { id: string; name: string };
+  messages: { id: string; role: "user" | "assistant"; content: string; meta: CallMeta | null; createdAt: string }[];
+}
+
+/** "v2 · llama3.2 · 512 tokens · $0 · 61.2s" under each reply. */
+export const metaLine = (m: CallMeta) =>
+  `v${m.version} · ${m.model} · ${m.inputTokens + m.outputTokens} tokens · ${usd(m.costUsd)} · ${(m.latencyMs / 1000).toFixed(1)}s`;
+
+export function timeAgo(iso: string) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "now";
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return new Date(iso).toLocaleDateString();
+}

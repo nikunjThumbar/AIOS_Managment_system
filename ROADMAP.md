@@ -1,0 +1,229 @@
+# AIOS — AI Management Operating System · Roadmap v2
+
+## 1. Vision
+
+AIOS is the **control system for a company's AI workforce**. It is where a company:
+
+- creates AI agents and gives each one a role,
+- connects those agents into workflows,
+- runs them on the best model for each job (OpenAI, Claude, Gemini, open-source),
+- watches their quality, speed and cost,
+- and keeps humans in charge: who can do what, what needs approval, and a stop button for everything.
+
+> AIOS is to AI agents what an HR + operations department is to employees: hiring, roles, teamwork, supervision, budgets, rules and records.
+
+## 2. Core modules
+
+| # | Module | Main question it answers |
+|---|---|---|
+| 1 | **Agent Management** | Who are our agents, what is each one's job, and are they running? |
+| 2 | **Workflow Management** | How do agents work together to finish a job? |
+| 3 | **Model Management** | Which AI model does each agent and task use? |
+| 4 | **Performance Monitoring** | Are the agents doing good work, fast, without errors? |
+| 5 | **Cost Management** | What are we spending, and can a cheaper model do it as well? |
+| 6 | **Security & Permissions** | What may each agent see and do, and when must a human approve? |
+| 7 | **Memory & Knowledge** | What does the company know, and what happened before? |
+| 8 | **Human Control Center** | Where do people review, approve, step in and stop agents? |
+
+### How they fit together
+
+```
+                 ┌──────────────── 8. Human Control Center ────────────────┐
+                 │   approvals · interventions · stop / pause · reviews    │
+                 └──────────────────────────▲──────────────────────────────┘
+                                            │
+  2. Workflows ──► 1. Agents ──► 6. Security & Permissions ──► Tools / actions
+   (steps)          (role,             (policy check on                │
+                    prompt, tools)      every action)                  │
+                       │                                               │
+                       ▼                                               ▼
+               3. Model Gateway  ◄──── 7. Memory & Knowledge (context in, results out)
+       OpenAI · Claude · Gemini · Ollama
+                       │
+                       ▼
+     every call is logged ──► 4. Performance Monitoring + 5. Cost Management
+```
+
+The key design decision: **every model call and every agent action goes through one central gateway.** That single path is what makes monitoring, cost tracking, permissions and the stop button possible.
+
+## 3. Module details
+
+### 1. Agent Management
+- Agent registry: name, role, goal, instructions (system prompt), assigned model, allowed tools, memory scope, owner.
+- Lifecycle: **Draft → Active → Paused → Retired**.
+- Versioning: every change to an agent's prompt, model or tools creates a new version you can roll back to.
+- Agent templates: Researcher, Analyst, Writer, Reviewer, Support, Data extractor.
+- Playground: test an agent with sample input before activating it.
+- Triggers: manual, scheduled, webhook/API, or as a workflow step.
+
+### 2. Workflow Management
+- A workflow is a chain of steps; each step is an agent, a tool, a condition or a human approval.
+- v1: **sequential pipelines** (Research → Analyse → Write → Review).
+- v2: branching (if/else), parallel steps, loops with limits, retries.
+- v3: visual drag-and-drop builder.
+- Each step's output is passed as input to the next step and is saved.
+- Run history: every run, every step, inputs, outputs, timing, cost.
+
+### 3. Model Management
+- Provider connections: **OpenAI, Anthropic Claude, Google Gemini, Ollama/local, any OpenAI-compatible API**. API keys are stored encrypted.
+- Model catalogue: context size, price per 1M input/output tokens, abilities (vision, tools, JSON output), speed.
+- One common interface (adapter per provider) so agents don't depend on a vendor.
+- Fallback chain: if model A fails or times out, try model B.
+- Routing (later): pick a model per task by quality score, cost and speed (links to modules 4 and 5).
+
+### 4. Performance Monitoring
+- Logged per call and per run: latency, tokens, errors, retries, success/failure, completion rate.
+- Quality:
+  - human ratings (👍/👎 and 1–5 scores in the Control Center),
+  - automatic checks (valid format, required fields present),
+  - **AI judge** scoring against a rubric,
+  - test sets: fixed inputs with expected outputs, re-run when an agent or model changes.
+- Dashboards per agent, workflow and model; alerts on error spikes or quality drops.
+
+### 5. Cost Management
+- Cost of every call, calculated from model prices and tokens.
+- Totals by agent, workflow, model, provider, team and month.
+- Budgets with soft limits (warning) and hard limits (block or downgrade the model).
+- Subscription and fixed expense records (e.g., ChatGPT Team seats).
+- **Smart routing:** use the cheapest model whose measured quality on that task stays above a set threshold.
+- Forecast of month-end spend.
+
+### 6. Security & Permission Management
+- Users: roles Owner, Admin, Operator, Reviewer, Viewer.
+- Agents: a **policy** per agent listing
+  - which data sources and memory it can read,
+  - which tools and actions it can use,
+  - its limits (max cost per run, max steps, max runtime).
+- Action risk levels: **low** (runs automatically), **medium** (logged and notified), **high** (needs human approval).
+- Secrets vault for API keys and integrations; agents never see raw keys.
+- Full audit log of who or what did what, and when; it cannot be edited.
+- Basic guardrails: detect personal data, block prompt-injection patterns in tool inputs.
+
+### 7. Memory & Knowledge Management
+- **Knowledge base:** upload documents, split them into chunks, and embed them for search (RAG), organised into collections with access control.
+- **Shared memory:** facts, decisions and preferences that agents save and reuse.
+- **Task history:** past runs and their results, searchable.
+- Memory scopes: per agent, per workflow, per team, company-wide.
+- Review: humans can see, edit and delete what agents have remembered.
+
+### 8. Human Control Center
+- **Approval inbox:** pending high-risk actions with context and Approve / Edit / Reject buttons.
+- **Live runs:** see what each agent is doing right now.
+- **Intervene:** pause a run, edit a step's output, then resume.
+- **Kill switch:** stop one run, one agent, one workflow, or **all agents at once**.
+- **Review queue:** rate outputs (feeds module 4).
+- Notifications: in-app and email (Slack later).
+
+## 4. Tech stack (TypeScript)
+
+| Layer | Choice |
+|---|---|
+| Language | TypeScript everywhere (Node 24) |
+| Web | Next.js 16 + React 19 + Tailwind 4 (`apps/web`) |
+| API | NestJS 12 (`apps/api`), npm workspaces monorepo |
+| Database | Prisma 7 · SQLite in dev → PostgreSQL + pgvector before Phase 4 |
+| Model access | Own gateway over Vercel AI SDK (or `@nestjs/ai`): OpenAI, Claude, Gemini, Ollama |
+| Agent jobs | BullMQ + Redis (Phase 1), for pause / resume / cancel |
+| Workflow builder | React Flow (Phase 3) |
+| Live updates | WebSockets (Phase 2) |
+| Local services | Docker for PostgreSQL and Redis |
+
+## 5. First database tables
+
+| Area | Tables |
+|---|---|
+| Core | `organizations`, `users`, `organization_user` (role), `audit_logs` |
+| Models (3) | `providers`, `provider_credentials` (encrypted), `models` (prices, abilities) |
+| Agents (1) | `agents`, `agent_versions`, `agent_tools` |
+| Tools / security (6) | `tools`, `agent_policies`, `approval_rules` |
+| Workflows (2) | `workflows`, `workflow_versions`, `workflow_steps` |
+| Execution | `runs`, `run_steps`, `model_calls` (tokens, cost, latency, error) |
+| Control (8) | `approvals`, `interventions`, `kill_switches` |
+| Monitoring (4) | `evaluations`, `test_sets`, `test_cases`, `ratings` |
+| Cost (5) | `budgets`, `expenses`, `usage_daily` |
+| Memory (7) | `knowledge_collections`, `documents`, `chunks` (embeddings), `memories` |
+
+## 6. Build phases
+
+Phases are ordered so that each one builds on the last, and **safety comes before power**. The stop button and approval inbox exist before agents can take real actions.
+
+### Phase 0 — Foundation ✅ done (2026-12-16)
+- [x] Monorepo: Next.js web + NestJS API, `/api` proxied through the web app
+- [x] Register (creates user + organization as OWNER), login, logout, session cookie (JWT, httpOnly)
+- [x] Roles VIEWER < REVIEWER < OPERATOR < ADMIN < OWNER, enforced by a global guard
+- [x] Members: add, change role (last-owner protection)
+- [x] Append-only audit log + viewer in Settings (ADMIN+)
+- [x] App shell: sidebar with the 8 modules, dashboard, module pages, dark mode
+- [x] E2E tests for auth, roles and audit
+- [ ] Switch to PostgreSQL (XAMPP MySQL's system tables are damaged; SQLite used meanwhile)
+
+### Phase 1 — Models + Agents ✅ done (2026-12-16) · *modules 3, 1, and basic 4/5*
+Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, free-tier APIs optional.
+- [x] Providers: Ollama, any OpenAI-compatible API (Groq, OpenRouter, LM Studio…), Gemini, OpenAI, Claude, plus a Mock model for offline testing
+- [x] API keys encrypted at rest (AES-256-GCM), never returned to the browser
+- [x] Test connection + auto-sync of the provider's model list
+- [x] Model catalogue with prices per 1M tokens, enable/disable, one-click test
+- [x] **Model gateway**: every call logged with tokens, cost, latency and errors
+- [x] Agents: create from templates (Researcher, Analyst, Writer, Reviewer), edit, versions, rollback
+- [x] Lifecycle Draft → Active → Paused → Retired; paused/retired agents cannot run
+- [x] Agent playground with per-reply tokens, cost and time
+- [x] Saved chat history per agent (private to each user), resumable, listed on the dashboard
+- [x] Cost page: totals, by agent, by model, recent calls
+- [x] E2E test of the full flow
+- [x] Local model via Ollama (llama3.2)
+- [x] Live web research: per-agent "Search the web" (Gemini + Google Search), sources shown under replies
+- [ ] Add a Google Gemini key (free tier) and switch the Researcher to it
+- [ ] Background job queue (BullMQ + Redis) — moved to Phase 2, where pause/stop needs it
+
+### Phase 2 — Control + Security (weeks 4–5) · *modules 6, 8*
+- [ ] Tool system: built-in tools (web search, HTTP request, send email, database query, file read)
+- [ ] Agent policies: allowed tools, data access, cost/step/time limits
+- [ ] Risk levels + approval rules
+- [ ] **Approval inbox**: approve / edit / reject
+- [ ] **Kill switch**: stop a run, an agent, or everything
+- [ ] Live run view
+
+**Done when:** an agent tries to send an email, the run waits, a human approves it in the inbox, and the run continues. Pressing Stop All halts every agent.
+
+### Phase 3 — Workflows (weeks 6–8) · *module 2*
+- [ ] Sequential workflows: agent steps, approval steps, data passed between steps
+- [ ] Run history with a step-by-step timeline
+- [ ] Conditions, parallel steps, retries, timeouts
+- [ ] Visual builder (React Flow)
+- [ ] Triggers: manual, schedule, webhook
+- [ ] Workflow templates: Research Report, Lead Qualification, Content Pipeline
+
+**Done when:** the "Research → Analyse → Write → Review" workflow runs from one click and produces a final report.
+
+### Phase 4 — Memory & Knowledge (weeks 9–10) · *module 7*
+- [ ] Knowledge collections; upload PDF, DOCX and TXT; chunk and embed
+- [ ] Retrieval tool agents can use, respecting their policies
+- [ ] Shared memory: save and recall facts and decisions
+- [ ] Memory browser for humans: view, edit, delete
+
+### Phase 5 — Monitoring & Cost intelligence (weeks 11–13) · *modules 4, 5 in full*
+- [ ] Performance dashboards: success rate, latency, errors, quality trends
+- [ ] Ratings, AI-judge evaluations, test sets and regression runs
+- [ ] Budgets, alerts, month-end forecast, subscription expenses
+- [ ] **Smart model routing** by quality, cost and speed
+- [ ] Alerts: error spikes, quality drops, budget limits
+
+### Phase 6 — Production (week 14+)
+- [ ] Public API + webhooks so other systems can trigger agents
+- [ ] Integrations: Slack, Gmail/Google Workspace, MCP servers as tools
+- [ ] Multi-tenant SaaS plans and billing
+- [ ] Security hardening, backups, monitoring; deploy off XAMPP to a server
+- [ ] Arabic/RTL + multi-language interface
+
+## 7. Folder structure
+
+```
+apps/
+  api/   NestJS: src/{auth,orgs,audit,prisma,common}, prisma/schema.prisma
+         Phase 1+: src/{agents,models,gateway,workflows,security,control,memory,monitoring,cost}
+  web/   Next.js: src/app/(auth) login/register · src/app/(app) dashboard, [module], settings
+```
+
+## 8. Immediate next step
+
+**Phase 2 — Control + Security:** tools for agents, per-agent policies, approval inbox, kill switch, live runs, background job queue.

@@ -1,0 +1,196 @@
+// AIOS schema. SQLite for now; switch provider + DATABASE_URL for MySQL/PostgreSQL.
+// Roles and actor types are strings (SQLite has no enums); allowed values live in src/common/roles.ts.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime     @default(now())
+  memberships  Membership[]
+}
+
+model Organization {
+  id          String       @id @default(cuid())
+  name        String
+  slug        String       @unique
+  createdAt   DateTime     @default(now())
+  memberships Membership[]
+  auditLogs   AuditLog[]
+  providers   Provider[]
+  aiModels    AiModel[]
+  agents      Agent[]
+  modelCalls  ModelCall[]
+  conversations Conversation[]
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  userId         String
+  organizationId String
+  role           String       @default("VIEWER") // OWNER | ADMIN | OPERATOR | REVIEWER | VIEWER
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+}
+
+// Append-only: the app never updates or deletes rows here.
+model AuditLog {
+  id             String       @id @default(cuid())
+  organizationId String
+  actorType      String // USER | AGENT | SYSTEM
+  actorId        String?
+  action         String // e.g. auth.login, org.member.added
+  entityType     String?
+  entityId       String?
+  meta           Json?
+  ip             String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+// ---------- Phase 1: Model Management ----------
+
+// type: ollama | openai_compatible | openai | anthropic | google | mock
+model Provider {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  type           String
+  baseUrl        String?
+  apiKeyEnc      String? // AES-256-GCM, never returned by the API
+  enabled        Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  models         AiModel[]
+}
+
+model AiModel {
+  id              String         @id @default(cuid())
+  organizationId  String
+  providerId      String
+  modelId         String // the provider's own id, e.g. "llama3.2" or "gemini-2.5-flash"
+  displayName     String
+  inputPricePerM  Float          @default(0) // USD per 1M input tokens
+  outputPricePerM Float          @default(0)
+  contextWindow   Int?
+  supportsTools   Boolean        @default(false)
+  supportsVision  Boolean        @default(false)
+  enabled         Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider        Provider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  agentVersions   AgentVersion[]
+  calls           ModelCall[]
+
+  @@unique([providerId, modelId])
+}
+
+// ---------- Phase 1: Agent Management ----------
+
+// status: DRAFT | ACTIVE | PAUSED | RETIRED
+model Agent {
+  id               String         @id @default(cuid())
+  organizationId   String
+  name             String
+  role             String
+  description      String?
+  status           String         @default("DRAFT")
+  currentVersionId String?
+  createdById      String
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versions         AgentVersion[]
+  calls            ModelCall[]
+  conversations    Conversation[]
+}
+
+// Immutable snapshot of an agent's configuration.
+model AgentVersion {
+  id              String      @id @default(cuid())
+  agentId         String
+  version         Int
+  instructions    String
+  aiModelId       String
+  temperature     Float?
+  maxOutputTokens Int?
+  webSearch       Boolean     @default(false) // live Google Search grounding (Gemini models)
+  changeNote      String?
+  createdById     String
+  createdAt       DateTime    @default(now())
+  agent           Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  aiModel         AiModel     @relation(fields: [aiModelId], references: [id])
+  calls           ModelCall[]
+
+  @@unique([agentId, version])
+}
+
+// ---------- Every model call through the gateway (feeds Monitoring + Cost) ----------
+
+model ModelCall {
+  id             String        @id @default(cuid())
+  organizationId String
+  aiModelId      String
+  agentId        String?
+  agentVersionId String?
+  userId         String?
+  source         String // playground | test | workflow | api
+  inputTokens    Int           @default(0)
+  outputTokens   Int           @default(0)
+  costUsd        Float         @default(0)
+  latencyMs      Int           @default(0)
+  status         String // ok | error
+  error          String?
+  createdAt      DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  aiModel        AiModel       @relation(fields: [aiModelId], references: [id], onDelete: Cascade)
+  agent          Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  agentVersion   AgentVersion? @relation(fields: [agentVersionId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+}
+
+// ---------- Saved chats with agents (private to the user who started them) ----------
+
+model Conversation {
+  id             String                @id @default(cuid())
+  organizationId String
+  agentId        String
+  userId         String
+  title          String
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  agent          Agent                 @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  messages       ConversationMessage[]
+
+  @@index([organizationId, userId, updatedAt])
+}
+
+model ConversationMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  role           String // user | assistant
+  content        String
+  meta           Json? // assistant replies: model, version, tokens, cost, latency
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
