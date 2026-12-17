@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Post } from '@nestjs/common';
-import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.js';
 import { GatewayService } from '../models/gateway.service.js';
@@ -26,6 +26,7 @@ class VersionConfigDto {
   @IsOptional() @IsBoolean() webSearch?: boolean;
   @IsOptional() @IsIn(['minimal', 'low', 'medium', 'high']) reasoning?: 'minimal' | 'low' | 'medium' | 'high';
   @IsOptional() @IsArray() @IsIn(TOOL_NAMES, { each: true }) tools?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) fallbackModelIds?: string[];
   @IsOptional() @IsString() changeNote?: string;
 }
 
@@ -113,7 +114,8 @@ export class AgentsController {
   @Post()
   @MinRole('OPERATOR')
   async create(@Auth() auth: AuthContext, @Body() dto: CreateAgentDto) {
-    await this.assertModel(auth, dto.aiModelId, dto.webSearch);
+    await this.assertModel(auth, dto.aiModelId, dto.webSearch && !dto.fallbackModelIds?.length);
+    for (const id of dto.fallbackModelIds ?? []) await this.assertModel(auth, id);
     const { name, role, description, ...config } = dto;
     const agent = await this.db.$transaction(async (tx) => {
       const a = await tx.agent.create({
@@ -143,7 +145,8 @@ export class AgentsController {
   async newVersion(@Auth() auth: AuthContext, @Param('id') id: string, @Body() dto: VersionConfigDto) {
     const a = await this.agent(auth, id);
     if (a.status === 'RETIRED') throw new ConflictException('Retired agents cannot change');
-    await this.assertModel(auth, dto.aiModelId, dto.webSearch);
+    await this.assertModel(auth, dto.aiModelId, dto.webSearch && !dto.fallbackModelIds?.length);
+    for (const id of dto.fallbackModelIds ?? []) await this.assertModel(auth, id);
     const last = await this.db.agentVersion.findFirst({ where: { agentId: id }, orderBy: { version: 'desc' } });
     const v = await this.db.agentVersion.create({
       data: { ...dto, agentId: id, version: (last?.version ?? 0) + 1, createdById: auth.userId },
@@ -222,6 +225,7 @@ export class AgentsController {
       webSearch: v.webSearch,
       reasoning: v.reasoning,
       tools,
+      fallbackModelIds: Array.isArray(v.fallbackModelIds) ? (v.fallbackModelIds as string[]) : [],
       agentId: a.id,
       agentVersionId: v.id,
       userId: auth.userId,
@@ -233,6 +237,7 @@ export class AgentsController {
       outputTokens: result.outputTokens, costUsd: result.costUsd, latencyMs: result.latencyMs,
       sources: result.sources,
       steps: result.steps,
+      fallbacks: result.fallbacks,
     };
     const conversationId = await this.db.$transaction(async (tx) => {
       const convoId =

@@ -64,8 +64,21 @@ describe('Phase 1: providers, models, agents, gateway (e2e)', () => {
     await owner.post(`/api/agents/${id}/run`).send({ message: 'x' }).expect(409);
     await owner.post(`/api/agents/${id}/status`).send({ status: 'DRAFT' }).expect(409);
 
+    // Fallback: a broken main model hands over to the backup, and both attempts are logged.
+    const broken = await owner.post('/api/providers')
+      .send({ name: 'Broken', type: 'openai_compatible', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'x' }).expect(201);
+    const brokenModel = await owner.post('/api/models').send({ providerId: broken.body.id, modelId: 'offline-model' }).expect(201);
+    const fb = await owner.post('/api/agents')
+      .send({ name: 'Fallback test', role: 'a tester', instructions: 'Reply.', aiModelId: brokenModel.body.id, fallbackModelIds: [modelId] })
+      .expect(201);
+    const fbRun = await owner.post(`/api/agents/${fb.body.id}/run`).send({ message: 'ping' }).expect(201);
+    expect(fbRun.body.text).toContain('You said: ping');
+    expect(fbRun.body.fallbacks).toHaveLength(1);
+    expect(fbRun.body.fallbacks[0]).toContain('offline-model');
+
     const usage = await owner.get('/api/usage/summary').expect(200);
-    expect(usage.body.calls).toBe(2);
-    expect(usage.body.byAgent[0].name).toBe('Researcher');
+    expect(usage.body.calls).toBe(4); // 2 Researcher runs + failed and fallback attempts
+    expect(usage.body.byAgent.map((r: { name: string }) => r.name)).toContain('Researcher');
+    expect(usage.body.errors).toBe(1);
   });
 });

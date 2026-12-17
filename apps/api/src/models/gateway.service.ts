@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { generateText, isStepCount, type ModelMessage } from 'ai';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { languageModel, webSearchTools } from './provider-adapters.js';
+import { hasBuiltInSearch, languageModel, webSearchTools } from './provider-adapters.js';
 import { buildResearchTools, collectSources, groqBrowsedPages, type ResearchTrace } from '../tools/research-tools.js';
 
 /** Upper bound on model-tool round trips in one run. */
@@ -17,6 +17,8 @@ export interface ChatMessage {
 export interface GenerateRequest {
   organizationId: string;
   aiModelId: string;
+  /** Backup models tried in order when the main model fails (rate limit, quota, outage, bad tool call…). */
+  fallbackModelIds?: string[];
   system?: string;
   messages: ChatMessage[];
   temperature?: number | null;
@@ -24,7 +26,7 @@ export interface GenerateRequest {
   agentId?: string;
   agentVersionId?: string;
   userId?: string;
-  /** Let the model search the web (only providers with a built-in search tool). */
+  /** Use the main model's built-in web search (Gemini Google Search, Groq GPT-OSS browser search). */
   webSearch?: boolean;
   /** How hard the model "thinks" before answering; lower is faster. */
   reasoning?: string | null;
@@ -33,11 +35,25 @@ export interface GenerateRequest {
   source: 'playground' | 'test' | 'workflow' | 'api';
 }
 
+type ModelWithProvider = NonNullable<Awaited<ReturnType<PrismaService['aiModel']['findFirst']>>> & {
+  provider: NonNullable<Awaited<ReturnType<PrismaService['provider']['findFirst']>>>;
+};
+
+interface Attempt {
+  text: string;
+  sources: { url: string; title?: string }[];
+  steps: ResearchTrace['steps'];
+  inputTokens: number;
+  outputTokens: number;
+}
+
 const estimateTokens = (s: string) => Math.ceil(s.length / 4);
+const shortError = (e: unknown) =>
+  ((e as Error).message ?? 'Unknown error').replace(/^Failed after \d+ attempts\. Last error: /, '').slice(0, 1000);
 
 /**
- * The single path for every model call in AIOS. It resolves the provider,
- * runs the call, and records tokens, cost, latency and errors in ModelCall.
+ * The single path for every model call in AIOS. It resolves the provider, runs the call
+ * (falling back to backup models if it fails), and records tokens, cost, latency and errors in ModelCall.
  */
 @Injectable()
 export class GatewayService {
@@ -46,88 +62,132 @@ export class GatewayService {
   constructor(private readonly db: PrismaService) {}
 
   async generate(req: GenerateRequest) {
-    const model = await this.db.aiModel.findFirst({
-      where: { id: req.aiModelId, organizationId: req.organizationId },
+    const ids = [req.aiModelId, ...(req.fallbackModelIds ?? []).filter((id) => id !== req.aiModelId)];
+    const found = await this.db.aiModel.findMany({
+      where: { id: { in: ids }, organizationId: req.organizationId },
       include: { provider: true },
     });
-    if (!model) throw new BadRequestException('Model not found');
-    if (!model.enabled || !model.provider.enabled) throw new BadRequestException('Model or provider is disabled');
+    const chain = ids
+      .map((id) => found.find((m) => m.id === id))
+      .filter((m): m is ModelWithProvider => !!m && m.enabled && m.provider.enabled);
+    if (!found.some((m) => m.id === req.aiModelId)) throw new BadRequestException('Model not found');
+    if (!chain.length) throw new BadRequestException('Model or provider is disabled');
 
-    if (req.webSearch && !webSearchTools(model.provider, model.modelId))
+    const primary = chain[0];
+    if (req.webSearch && primary.id === req.aiModelId && !hasBuiltInSearch(primary.provider, primary.modelId) && !req.fallbackModelIds?.length)
       throw new BadRequestException('Built-in web search needs a Gemini model or a Groq GPT-OSS model. Pick one on the agent, or turn it off.');
 
-    const started = Date.now();
-    let text = '';
-    let sources: { url: string; title?: string }[] = [];
-    const trace: ResearchTrace = { steps: [], sources: new Map(), searchResults: new Map() };
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let error: string | undefined;
-
-    try {
-      if (model.provider.type === 'mock') {
-        // Offline test model: echoes the last user message.
-        const last = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
-        text = `[mock] ${req.system ? `(${req.system.slice(0, 40)}…) ` : ''}You said: ${last}`;
-        inputTokens = estimateTokens((req.system ?? '') + req.messages.map((m) => m.content).join(''));
-        outputTokens = estimateTokens(text);
-      } else {
-        const result = await generateText({
-          model: languageModel(model.provider, model.modelId),
-          system: req.system,
-          messages: req.messages as ModelMessage[],
-          temperature: req.temperature ?? undefined,
-          maxOutputTokens: req.maxOutputTokens ?? undefined,
-          abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-          // Free tiers often return temporary 429/503 "high demand" errors; retry with backoff before giving up.
-          maxRetries: 5,
-          ...((req.webSearch || req.tools?.length) && {
-            tools: { ...(req.webSearch && webSearchTools(model.provider, model.modelId)), ...buildResearchTools(req.tools ?? [], trace) },
-            stopWhen: isStepCount(MAX_TOOL_STEPS),
-            onStepEnd: ({ toolCalls }: { toolCalls: { toolName: string }[] }) =>
-              this.log.log(`${model.modelId} step done at ${((Date.now() - started) / 1000).toFixed(1)}s; tools: ${toolCalls.map((c) => c.toolName).join(', ') || 'none (final answer)'}`),
-          }),
-          ...(req.reasoning && model.provider.type === 'google' && {
-            providerOptions: { google: { thinkingConfig: { thinkingLevel: req.reasoning } } },
-          }),
-        });
-        text = result.text;
-        // De-duplicated web pages the answer was grounded on.
-        // Groq's built-in browser search reports the pages it used only in the raw response ("executed_tools").
-        const browsed = groqBrowsedPages(result.steps.map((st) => st.response?.body));
-        if (browsed.length) {
-          this.log.log(`${model.modelId} browser search used ${browsed.length} pages`);
-          // GPT-OSS cites with internal markers like 【1†L8-L15】 that mean nothing to readers.
-          text = text.replace(/\s?【[^】]*】/g, '');
-        }
-        sources = collectSources(trace, [...result.sources, ...browsed], text);
-        inputTokens = result.usage.inputTokens ?? 0;
-        outputTokens = result.usage.outputTokens ?? 0;
+    const failures: string[] = [];
+    for (const [i, model] of chain.entries()) {
+      // Built-in search only on the main model; when it is used, AIOS tools are left out
+      // (GPT-OSS invents tool names when it has both). Backup models research with AIOS tools.
+      const builtIn = i === 0 && !!req.webSearch && hasBuiltInSearch(model.provider, model.modelId);
+      const tools = builtIn ? [] : req.tools ?? [];
+      const started = Date.now();
+      let attempt: Attempt | undefined;
+      let error: string | undefined;
+      try {
+        // 'minimal' thinking exists only on some Flash models; backups get 'low', which every thinking model accepts.
+        const reasoning = i > 0 && req.reasoning === 'minimal' ? 'low' : req.reasoning;
+        attempt = await this.runOnce(model, req, { builtIn, tools, quickFail: i < chain.length - 1, reasoning });
+      } catch (e) {
+        error = shortError(e);
       }
-    } catch (e) {
-      error = (e as Error).message?.slice(0, 1000) || 'Unknown error';
+
+      const latencyMs = Date.now() - started;
+      const costUsd = attempt
+        ? (attempt.inputTokens * model.inputPricePerM + attempt.outputTokens * model.outputPricePerM) / 1_000_000
+        : 0;
+      const call = await this.db.modelCall.create({
+        data: {
+          organizationId: req.organizationId,
+          aiModelId: model.id,
+          agentId: req.agentId,
+          agentVersionId: req.agentVersionId,
+          userId: req.userId,
+          source: req.source,
+          inputTokens: attempt?.inputTokens ?? 0,
+          outputTokens: attempt?.outputTokens ?? 0,
+          costUsd,
+          latencyMs,
+          status: error ? 'error' : 'ok',
+          error,
+        },
+      });
+
+      if (attempt) {
+        return {
+          ...attempt,
+          callId: call.id,
+          model: model.displayName,
+          costUsd,
+          latencyMs,
+          /** Models that failed before this one answered, with why. */
+          fallbacks: failures,
+        };
+      }
+      failures.push(`${model.displayName}: ${error}`);
+      if (i < chain.length - 1) this.log.warn(`${model.modelId} failed, trying ${chain[i + 1].modelId}: ${error!.slice(0, 160)}`);
     }
 
-    const latencyMs = Date.now() - started;
-    const costUsd = (inputTokens * model.inputPricePerM + outputTokens * model.outputPricePerM) / 1_000_000;
-    const call = await this.db.modelCall.create({
-      data: {
-        organizationId: req.organizationId,
-        aiModelId: model.id,
-        agentId: req.agentId,
-        agentVersionId: req.agentVersionId,
-        userId: req.userId,
-        source: req.source,
-        inputTokens,
-        outputTokens,
-        costUsd,
-        latencyMs,
-        status: error ? 'error' : 'ok',
-        error,
-      },
+    throw new BadRequestException(
+      chain.length > 1 ? `All models failed.\n${failures.map((f) => `• ${f}`).join('\n')}` : `Model call failed: ${failures[0].split(': ').slice(1).join(': ')}`,
+    );
+  }
+
+  private async runOnce(model: ModelWithProvider, req: GenerateRequest, opts: { builtIn: boolean; tools: string[]; quickFail: boolean; reasoning?: string | null }): Promise<Attempt> {
+    const trace: ResearchTrace = { steps: [], sources: new Map(), searchResults: new Map() };
+
+    if (model.provider.type === 'mock') {
+      // Offline test model: echoes the last user message.
+      const last = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+      const text = `[mock] ${req.system ? `(${req.system.slice(0, 40)}…) ` : ''}You said: ${last}`;
+      return {
+        text, sources: [], steps: [],
+        inputTokens: estimateTokens((req.system ?? '') + req.messages.map((m) => m.content).join('')),
+        outputTokens: estimateTokens(text),
+      };
+    }
+
+    const started = Date.now();
+    const useTools = opts.builtIn || opts.tools.length > 0;
+    const result = await generateText({
+      model: languageModel(model.provider, model.modelId),
+      system: req.system,
+      messages: req.messages as ModelMessage[],
+      temperature: req.temperature ?? undefined,
+      maxOutputTokens: req.maxOutputTokens ?? undefined,
+      abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      // Free tiers often return temporary 429/503 errors. With a backup model waiting, retry less and move on sooner.
+      maxRetries: opts.quickFail ? 1 : 5,
+      // Built-in search reports visited pages only in the raw provider response, which the SDK drops unless asked.
+      ...(opts.builtIn && { include: { responseBody: true } }),
+      ...(useTools && {
+        tools: { ...(opts.builtIn && webSearchTools(model.provider, model.modelId)), ...buildResearchTools(opts.tools, trace) },
+        stopWhen: isStepCount(MAX_TOOL_STEPS),
+        onStepEnd: ({ toolCalls }: { toolCalls: { toolName: string }[] }) =>
+          this.log.log(`${model.modelId} step done at ${((Date.now() - started) / 1000).toFixed(1)}s; tools: ${toolCalls.map((c) => c.toolName).join(', ') || 'none (final answer)'}`),
+      }),
+      ...(opts.reasoning && model.provider.type === 'google' && {
+        providerOptions: { google: { thinkingConfig: { thinkingLevel: opts.reasoning } } },
+      }),
     });
 
-    if (error) throw new BadRequestException(`Model call failed: ${error}`);
-    return { text, sources, steps: trace.steps, callId: call.id, model: model.displayName, inputTokens, outputTokens, costUsd, latencyMs };
+    let text = result.text;
+    // Groq's built-in browser search reports the pages it used only in the raw response ("executed_tools").
+    const browsed = groqBrowsedPages(result.steps.map((st) => st.response?.body));
+    if (browsed.length) {
+      this.log.log(`${model.modelId} browser search used ${browsed.length} pages`);
+      // GPT-OSS cites with internal markers like 【1†L8-L15】 that mean nothing to readers.
+      text = text.replace(/\s?【[^】]*】/g, '');
+    }
+    if (!text.trim()) throw new Error('The model returned an empty answer');
+    return {
+      text,
+      sources: collectSources(trace, [...result.sources, ...browsed], text),
+      steps: trace.steps,
+      inputTokens: result.usage.inputTokens ?? 0,
+      outputTokens: result.usage.outputTokens ?? 0,
+    };
   }
 }

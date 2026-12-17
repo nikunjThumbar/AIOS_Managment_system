@@ -4,7 +4,7 @@ import type { FormEvent } from "react";
 import { AGENT_TOOLS, type AiModel } from "@/lib/types";
 
 export interface AgentConfig {
-  instructions: string; aiModelId: string; temperature?: number; maxOutputTokens?: number; webSearch?: boolean; reasoning?: string; tools?: string[];
+  instructions: string; aiModelId: string; temperature?: number; maxOutputTokens?: number; webSearch?: boolean; reasoning?: string; tools?: string[]; fallbackModelIds?: string[];
 }
 
 /** Shared fields for creating an agent and for saving a new version. */
@@ -24,6 +24,15 @@ export function AgentConfigFields({ models, defaults }: { models: AiModel[]; def
             {usable.map((m) => <option key={m.id} value={m.id}>{m.displayName} · {m.provider.name}</option>)}
           </select>
         </div>
+        {[0, 1].map((i) => (
+          <div key={i}>
+            <label className="label" htmlFor={`fallback${i}`}>Backup model {i + 1}</label>
+            <select className="input" id={`fallback${i}`} name="fallbackModelIds" defaultValue={defaults?.fallbackModelIds?.[i] ?? ""}>
+              <option value="">None</option>
+              {usable.map((m) => <option key={m.id} value={m.id}>{m.displayName} · {m.provider.name}</option>)}
+            </select>
+          </div>
+        ))}
         <div>
           <label className="label" htmlFor="temperature">Temperature (0–2)</label>
           <input className="input" id="temperature" name="temperature" type="number" min={0} max={2} step={0.1} defaultValue={defaults?.temperature ?? ""} placeholder="Model default" />
@@ -58,8 +67,8 @@ export function AgentConfigFields({ models, defaults }: { models: AiModel[]; def
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="webSearch" defaultChecked={defaults?.webSearch} className="mt-0.5" />
           <span>
-            <span className="font-medium">Google Search built into Gemini</span>
-            <span className="block text-xs text-zinc-500">Gemini models only. On a free key this may hit quota limits; turn on billing in Google AI Studio to use it.</span>
+            <span className="font-medium">Provider&apos;s built-in web search</span>
+            <span className="block text-xs text-zinc-500">Gemini, or Groq GPT-OSS browser search. Used by the main model only; backup models use the research tools above. Heavy on free-tier quotas.</span>
           </span>
         </label>
         <p className="text-xs text-zinc-500">The model must support tool calling (Gemini, OpenAI, Claude and most custom APIs do).</p>
@@ -75,8 +84,11 @@ export function readConfig(e: FormEvent<HTMLFormElement>) {
   // Unchecked boxes are absent from FormData, so read the checkboxes explicitly.
   if (e.currentTarget.elements.namedItem("webSearch")) out.webSearch = form.get("webSearch") === "on";
   if (e.currentTarget.elements.namedItem("tools")) out.tools = form.getAll("tools").map(String);
+  // Backup models: keep the chosen ones, in order, without blanks or repeats.
+  if (e.currentTarget.elements.namedItem("fallbackModelIds"))
+    out.fallbackModelIds = [...new Set(form.getAll("fallbackModelIds").map(String).filter(Boolean))];
   for (const [k, v] of form) {
-    if (v === "" || k === "webSearch" || k === "tools") continue;
+    if (v === "" || k === "webSearch" || k === "tools" || k === "fallbackModelIds") continue;
     out[k] = k === "temperature" || k === "maxOutputTokens" ? Number(v) : String(v);
   }
   return out;

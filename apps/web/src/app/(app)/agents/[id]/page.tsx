@@ -176,7 +176,7 @@ export default function AgentDetail() {
               <form onSubmit={saveVersion} className="space-y-3">
                 <AgentConfigFields models={models} defaults={{
                   instructions: current.instructions, aiModelId: current.aiModelId,
-                  temperature: current.temperature ?? undefined, maxOutputTokens: current.maxOutputTokens ?? undefined, webSearch: current.webSearch, reasoning: current.reasoning ?? undefined, tools: current.tools ?? [],
+                  temperature: current.temperature ?? undefined, maxOutputTokens: current.maxOutputTokens ?? undefined, webSearch: current.webSearch, reasoning: current.reasoning ?? undefined, tools: current.tools ?? [], fallbackModelIds: current.fallbackModelIds ?? [],
                 }} />
                 <input className="input" name="changeNote" placeholder="What changed? (optional)" aria-label="Change note" />
                 <div className="flex justify-end gap-2">
@@ -187,7 +187,8 @@ export default function AgentDetail() {
             ) : current && (
               <dl className="space-y-2 text-sm">
                 <div><dt className="text-xs text-zinc-500">Model</dt><dd>{current.aiModel.displayName}</dd></div>
-                <div><dt className="text-xs text-zinc-500">Research tools</dt><dd>{[...(current.tools ?? []).map((t) => AGENT_TOOLS.find((x) => x.name === t)?.label ?? t), ...(current.webSearch ? ["Gemini Google Search"] : [])].join(", ") || "None"}</dd></div>
+                <div><dt className="text-xs text-zinc-500">Backup models</dt><dd>{(current.fallbackModelIds ?? []).map((id) => models.find((m) => m.id === id)?.displayName ?? "deleted model").join(" → ") || "None"}</dd></div>
+                <div><dt className="text-xs text-zinc-500">Research tools</dt><dd>{[...(current.tools ?? []).map((t) => AGENT_TOOLS.find((x) => x.name === t)?.label ?? t), ...(current.webSearch ? ["Built-in web search (main model)"] : [])].join(", ") || "None"}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Reasoning effort</dt><dd className="capitalize">{current.reasoning ?? "model default"}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Temperature / max tokens</dt><dd>{current.temperature ?? "default"} / {current.maxOutputTokens ?? "default"}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Instructions</dt><dd className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">{current.instructions}</dd></div>

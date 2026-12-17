@@ -14,7 +14,7 @@ export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "RETIRED";
 
 export interface AgentVersion {
   id: string; version: number; instructions: string; aiModelId: string; temperature: number | null;
-  maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; tools: string[] | null; changeNote: string | null; createdAt: string; aiModel: { id: string; displayName: string };
+  maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; tools: string[] | null; fallbackModelIds: string[] | null; changeNote: string | null; createdAt: string; aiModel: { id: string; displayName: string };
 }
 
 export interface Agent {
@@ -23,7 +23,7 @@ export interface Agent {
 }
 
 export interface RunResult {
-  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; sources: Source[]; steps: ResearchStep[];
+  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; sources: Source[]; steps: ResearchStep[]; fallbacks: string[];
 }
 
 export const PROVIDER_LABELS: Record<ProviderType, { label: string; hint: string; needsKey: boolean; defaultUrl?: string }> = {
@@ -57,6 +57,8 @@ export interface CallMeta {
   model: string; version: number; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number;
   sources?: Source[];
   steps?: ResearchStep[];
+  /** Models that failed before this one answered. */
+  fallbacks?: string[];
 }
 
 export interface ResearchStep { tool: string; input: string; ok: boolean; detail?: string }
@@ -78,7 +80,8 @@ export interface ConversationDetail {
 
 /** "v2 · llama3.2 · 512 tokens · $0 · 61.2s" under each reply. */
 export const metaLine = (m: CallMeta) =>
-  `v${m.version} · ${m.model} · ${m.inputTokens + m.outputTokens} tokens · ${usd(m.costUsd)} · ${(m.latencyMs / 1000).toFixed(1)}s`;
+  `v${m.version} · ${m.model}${m.fallbacks?.length ? ` (backup: ${m.fallbacks.length} model${m.fallbacks.length > 1 ? "s" : ""} failed first)` : ""}` +
+  ` · ${m.inputTokens + m.outputTokens} tokens · ${usd(m.costUsd)} · ${(m.latencyMs / 1000).toFixed(1)}s`;
 
 export function timeAgo(iso: string) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;

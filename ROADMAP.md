@@ -176,7 +176,9 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Gemini (free tier) connected; Researcher runs on gemini-3.5-flash
 - [x] **Research tools (started from Phase 2):** web_search (Bing News + Wikipedia free; Tavily/Brave with a key), read_page (with private-network protection), wikipedia; multi-step tool use, "Research steps" and sources shown under replies
 - [x] Per-agent reasoning effort (Gemini thinking level)
-- [ ] Faster research: free Gemini keys are rate-limited (some steps wait minutes); a search-API key or billing removes most waiting
+- [x] Groq provider (free tier) with its built-in browser search on GPT-OSS models; visited pages become source links
+- [x] **Automatic fallback (Model Management):** up to 2 backup models per agent, tried in order when the main model fails; every attempt logged
+- [ ] Free tiers stay tight: Groq browser search uses 70k–400k tokens per run against a 200k daily limit, so heavy use still falls back to slower Gemini
 - [ ] Background job queue (BullMQ + Redis) — moved to Phase 2, where pause/stop needs it
 
 ### Phase 2 — Control + Security (weeks 4–5) · *modules 6, 8*
