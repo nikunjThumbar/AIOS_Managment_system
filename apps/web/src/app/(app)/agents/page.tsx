@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { Bot, Plus, X } from "lucide-react";
+import { Bot, Plus, Users, X } from "lucide-react";
 import { api, hasRole } from "@/lib/api";
 import { useSession } from "@/components/session";
-import { Empty, ErrorBox, PageHeader } from "@/components/ui";
+import { Empty, ErrorBox, Notice, PageHeader } from "@/components/ui";
 import { AgentConfigFields, readConfig } from "@/components/agent-config-form";
 import { AGENT_TEMPLATES, STATUS_STYLE, type Agent, type AiModel } from "@/lib/types";
 
@@ -26,6 +26,28 @@ export default function AgentsPage() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
+  const [addingTeam, setAddingTeam] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  /** Creates the 13 specialist agents on the best available model: Strong tier first, then Balanced, Fast, any. */
+  async function addTeam() {
+    const usable = models.filter((m) => m.enabled && m.provider.enabled && m.provider.type !== "mock");
+    const ranked = [
+      ...usable.filter((m) => m.tier === "strong"), ...usable.filter((m) => m.tier === "balanced"),
+      ...usable.filter((m) => m.tier === "fast"), ...usable.filter((m) => !m.tier),
+    ];
+    if (!ranked.length) { setError("Add an AI provider on the Models page first."); return; }
+    setAddingTeam(true); setError(""); setNotice("");
+    try {
+      const r = await api<{ created: string[]; skipped: number }>("/agents/specialist-team", {
+        method: "POST", json: { aiModelId: ranked[0].id, fallbackModelIds: ranked.slice(1, 3).map((m) => m.id) },
+      });
+      setNotice(r.created.length ? `Added ${r.created.length} specialists on ${ranked[0].displayName}: ${r.created.join(", ")}.` : "The specialist team is already here.");
+      setAgents(await api<Agent[]>("/agents"));
+    } catch (err) { setError((err as Error).message); }
+    finally { setAddingTeam(false); }
+  }
+
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
@@ -40,9 +62,15 @@ export default function AgentsPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader title="Agents" subtitle="Your AI workforce: each agent has a role, instructions and a model.">
-        {canEdit && !creating && <button className="btn" onClick={() => setCreating(true)}><Plus size={16} /> New agent</button>}
+        {canEdit && !creating && (
+          <div className="flex gap-2">
+            <button className="btn-ghost" disabled={addingTeam} onClick={addTeam}><Users size={16} /> {addingTeam ? "Adding…" : "Add specialist team"}</button>
+            <button className="btn" onClick={() => setCreating(true)}><Plus size={16} /> New agent</button>
+          </div>
+        )}
       </PageHeader>
       <ErrorBox error={error} />
+      <Notice text={notice} />
 
       {creating && (
         <form key={template} onSubmit={create} className="card space-y-4">

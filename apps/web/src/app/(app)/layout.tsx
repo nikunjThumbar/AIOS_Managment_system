@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Hand, LayoutDashboard, LogOut, Moon, Settings, Sun } from "lucide-react";
+import { Hand, LayoutDashboard, ListTodo, LogOut, Moon, Settings, Sun } from "lucide-react";
 import { api, ApiError, type Me } from "@/lib/api";
 import { MODULES } from "@/lib/modules";
 import { SessionContext } from "@/components/session";
@@ -55,6 +55,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
           <nav className="flex-1 space-y-0.5 overflow-y-auto">
             {navItem("/dashboard", "Dashboard", LayoutDashboard)}
+            {navItem("/tasks", "Tasks", ListTodo)}
             <p className="px-3 pt-4 pb-1 text-xs font-medium uppercase tracking-wide text-zinc-400">Modules</p>
             {MODULES.map((m) => navItem(`/${m.slug}`, m.name, m.icon))}
           </nav>

@@ -32,7 +32,7 @@ export interface GenerateRequest {
   reasoning?: string | null;
   /** AIOS research tools the model may call (web_search, read_page, wikipedia). */
   tools?: string[];
-  source: 'playground' | 'test' | 'workflow' | 'api';
+  source: 'playground' | 'test' | 'workflow' | 'api' | 'task' | 'router';
 }
 
 type ModelWithProvider = NonNullable<Awaited<ReturnType<PrismaService['aiModel']['findFirst']>>> & {

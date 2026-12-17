@@ -2,7 +2,8 @@ import { BadRequestException, Body, ConflictException, Controller, Get, NotFound
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.js';
-import { GatewayService } from '../models/gateway.service.js';
+import { AgentRunnerService } from './agent-runner.service.js';
+import { SPECIALISTS } from './specialists.js';
 import { TOOL_NAMES } from '../tools/research-tools.js';
 import { hasBuiltInSearch } from '../models/provider-adapters.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
@@ -52,15 +53,18 @@ class RunDto {
   @IsOptional() @IsString() versionId?: string; // test an older version
 }
 
-/** Most recent messages sent to the model as context. */
-const HISTORY_LIMIT = 40;
+
+class SpecialistTeamDto {
+  @IsString() aiModelId: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) fallbackModelIds?: string[];
+}
 
 @Controller('agents')
 export class AgentsController {
   constructor(
     private readonly db: PrismaService,
     private readonly audit: AuditService,
-    private readonly gateway: GatewayService,
+    private readonly runner: AgentRunnerService,
   ) {}
 
   private async agent(auth: AuthContext, id: string) {
@@ -130,6 +134,39 @@ export class AgentsController {
     return agent;
   }
 
+  /** Creates the starter team of specialist agents (skips names that already exist) as Active agents. */
+  @Post('specialist-team')
+  @MinRole('OPERATOR')
+  async addSpecialistTeam(@Auth() auth: AuthContext, @Body() dto: SpecialistTeamDto) {
+    await this.assertModel(auth, dto.aiModelId);
+    for (const id of dto.fallbackModelIds ?? []) await this.assertModel(auth, id);
+    const existing = new Set(
+      (await this.db.agent.findMany({ where: { organizationId: auth.organizationId }, select: { name: true } })).map((a) => a.name.toLowerCase()),
+    );
+    const created: string[] = [];
+    for (const sp of SPECIALISTS) {
+      if (existing.has(sp.name.toLowerCase())) continue;
+      await this.db.$transaction(async (tx) => {
+        const a = await tx.agent.create({
+          data: { organizationId: auth.organizationId, name: sp.name, role: sp.role, description: sp.description, status: 'ACTIVE', createdById: auth.userId },
+        });
+        const v = await tx.agentVersion.create({
+          data: {
+            agentId: a.id, version: 1, instructions: sp.instructions, aiModelId: dto.aiModelId,
+            fallbackModelIds: dto.fallbackModelIds ?? [], tools: sp.tools ?? [], changeNote: 'Specialist team starter', createdById: auth.userId,
+          },
+        });
+        await tx.agent.update({ where: { id: a.id }, data: { currentVersionId: v.id } });
+      });
+      created.push(sp.name);
+    }
+    await this.audit.log({
+      organizationId: auth.organizationId, actorType: 'USER', actorId: auth.userId,
+      action: 'agent.specialist_team_added', entityType: 'agent', entityId: '-', meta: { created },
+    });
+    return { created, skipped: SPECIALISTS.length - created.length };
+  }
+
   @Patch(':id')
   @MinRole('OPERATOR')
   async update(@Auth() auth: AuthContext, @Param('id') id: string, @Body() dto: UpdateAgentDto) {
@@ -186,77 +223,10 @@ export class AgentsController {
    */
   @Post(':id/run')
   @MinRole('OPERATOR')
-  async run(@Auth() auth: AuthContext, @Param('id') id: string, @Body() dto: RunDto) {
-    const a = await this.agent(auth, id);
-    if (a.status === 'PAUSED' || a.status === 'RETIRED') throw new ConflictException(`Agent is ${a.status.toLowerCase()}`);
-    const v = await this.db.agentVersion.findFirst({ where: { id: dto.versionId ?? a.currentVersionId ?? '', agentId: id } });
-    if (!v) throw new NotFoundException('Version not found');
-
-    let history: { role: 'user' | 'assistant'; content: string }[] = [];
-    if (dto.conversationId) {
-      const convo = await this.db.conversation.findFirst({
-        where: { id: dto.conversationId, agentId: id, userId: auth.userId, organizationId: auth.organizationId },
-      });
-      if (!convo) throw new NotFoundException('Conversation not found');
-      const past = await this.db.conversationMessage.findMany({
-        where: { conversationId: convo.id },
-        orderBy: { createdAt: 'desc' },
-        take: HISTORY_LIMIT,
-        select: { role: true, content: true },
-      });
-      history = past.reverse() as typeof history;
-    }
-
-    const tools = Array.isArray(v.tools) ? (v.tools as string[]) : [];
-    const result = await this.gateway.generate({
-      organizationId: auth.organizationId,
-      aiModelId: v.aiModelId,
-      system:
-        `You are ${a.name}, ${a.role}. Today's date is ${new Date().toISOString().slice(0, 10)}.` +
-        (v.webSearch || tools.length
-          ? ' You can research the web with your tools: for anything current or factual, search first, read the best sources, ' +
-            'then answer and cite the sources you used. End with a "Sources" list giving the full URL of each source. ' +
-            'Never invent sources, URLs or statistics.'
-          : '') +
-        `\n\n${v.instructions}`,
-      messages: [...history, { role: 'user', content: dto.message }],
-      temperature: v.temperature,
-      maxOutputTokens: v.maxOutputTokens,
-      webSearch: v.webSearch,
-      reasoning: v.reasoning,
-      tools,
-      fallbackModelIds: Array.isArray(v.fallbackModelIds) ? (v.fallbackModelIds as string[]) : [],
-      agentId: a.id,
-      agentVersionId: v.id,
-      userId: auth.userId,
-      source: 'playground',
+  run(@Auth() auth: AuthContext, @Param('id') id: string, @Body() dto: RunDto) {
+    return this.runner.run({
+      organizationId: auth.organizationId, userId: auth.userId, agentId: id,
+      message: dto.message, conversationId: dto.conversationId, versionId: dto.versionId, source: 'playground',
     });
-
-    const meta = {
-      model: result.model, version: v.version, inputTokens: result.inputTokens,
-      outputTokens: result.outputTokens, costUsd: result.costUsd, latencyMs: result.latencyMs,
-      sources: result.sources,
-      steps: result.steps,
-      fallbacks: result.fallbacks,
-    };
-    const conversationId = await this.db.$transaction(async (tx) => {
-      const convoId =
-        dto.conversationId ??
-        (await tx.conversation.create({
-          data: {
-            organizationId: auth.organizationId, agentId: id, userId: auth.userId,
-            title: dto.message.replace(/\s+/g, ' ').trim().slice(0, 80),
-          },
-        })).id;
-      await tx.conversationMessage.create({ data: { conversationId: convoId, role: 'user', content: dto.message } });
-      // +1 ms keeps the reply ordered after the question even on coarse clocks.
-      await tx.conversationMessage.create({
-        data: { conversationId: convoId, role: 'assistant', content: result.text, meta: meta as object, createdAt: new Date(Date.now() + 1) },
-      });
-      await tx.conversation.update({ where: { id: convoId }, data: { updatedAt: new Date() } });
-      return convoId;
-    });
-
-    return { ...result, version: v.version, conversationId };
   }
 }

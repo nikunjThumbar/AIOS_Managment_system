@@ -181,6 +181,14 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [ ] Free tiers stay tight: Groq browser search uses 70k–400k tokens per run against a 200k daily limit, so heavy use still falls back to slower Gemini
 - [ ] Background job queue (BullMQ + Redis) — moved to Phase 2, where pause/stop needs it
 
+### Task Router & specialist team ✅ done (2026-12-17) · *pulled forward from Phase 3*
+- [x] 13 specialist agents in one click: PHP & Laravel, Node.js, Full-Stack, Frontend & UI, Shopify, Python & AI, Mobile, Database, DevOps & Cloud, QA & Test, Security, Technical Writer, Project Manager
+- [x] **Task Dashboard:** describe the work; a fast router model (≈1 s) picks the agent, priority, complexity and model strength, with keyword rules as an instant backup
+- [x] Model speed tiers (Fast / Balanced / Strong) set on the Models page; the task runs on the matching model, the agent's own models as backups
+- [x] Tasks run in the background, refresh live, keep the routing reason, and continue as a chat
+- [x] "Needs attention" on the dashboard: failed tasks and unfinished high/critical work
+- [ ] Multi-agent tasks (split one task across several agents) — Phase 3 workflows
+
 ### Phase 2 — Control + Security (weeks 4–5) · *modules 6, 8*
 - [ ] Tool system: built-in tools (web search, HTTP request, send email, database query, file read)
 - [ ] Agent policies: allowed tools, data access, cost/step/time limits

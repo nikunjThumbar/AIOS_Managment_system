@@ -7,7 +7,7 @@ export interface Provider {
 
 export interface AiModel {
   id: string; modelId: string; displayName: string; inputPricePerM: number; outputPricePerM: number;
-  enabled: boolean; provider: { id: string; name: string; type: ProviderType; enabled: boolean };
+  enabled: boolean; tier: "fast" | "balanced" | "strong" | null; provider: { id: string; name: string; type: ProviderType; enabled: boolean };
 }
 
 export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "RETIRED";
@@ -100,3 +100,36 @@ export const CUSTOM_API_PRESETS = [
   { name: "Together AI", baseUrl: "https://api.together.xyz/v1" },
   { name: "LM Studio (local)", baseUrl: "http://localhost:1234/v1" },
 ];
+
+export type TaskStatus = "ROUTING" | "RUNNING" | "DONE" | "FAILED";
+export type Priority = "low" | "medium" | "high" | "critical";
+
+export interface Task {
+  id: string; title: string; description: string; status: TaskStatus; priority: Priority;
+  complexity: "simple" | "moderate" | "complex"; modelTier: "fast" | "balanced" | "strong" | null;
+  agentId: string | null; agent: { id: string; name: string } | null;
+  plannedModel: string | null; answeredBy: string | null; routedBy: string | null; routerReason: string | null; routingMs: number | null;
+  result: string | null; resultMeta: CallMeta | null; error: string | null; conversationId: string | null;
+  startedAt: string | null; finishedAt: string | null; createdAt: string; userId: string;
+}
+
+export interface TaskSummary {
+  total: number; running: number; done: number; failed: number; urgentOpen: number;
+  needsAttention: { id: string; title: string; status: TaskStatus; priority: Priority; error: string | null; agent: { name: string } | null }[];
+}
+
+export const PRIORITY_STYLE: Record<Priority, string> = {
+  critical: "bg-red-600 text-white",
+  high: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300",
+  medium: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
+  low: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
+};
+
+export const TASK_STATUS_STYLE: Record<TaskStatus, string> = {
+  ROUTING: "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
+  RUNNING: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+  DONE: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  FAILED: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
+};
+
+export const TIER_LABEL = { fast: "Fast", balanced: "Balanced", strong: "Strong" } as const;

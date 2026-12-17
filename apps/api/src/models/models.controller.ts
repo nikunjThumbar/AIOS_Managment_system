@@ -34,6 +34,8 @@ class ModelDto {
 
 class UpdateModelDto {
   @IsOptional() @IsString() displayName?: string;
+  /** Speed tier for the task router; null clears it. */
+  @IsOptional() @IsIn(['fast', 'balanced', 'strong', null]) tier?: 'fast' | 'balanced' | 'strong' | null;
   @IsOptional() @IsNumber() @Min(0) inputPricePerM?: number;
   @IsOptional() @IsNumber() @Min(0) outputPricePerM?: number;
   @IsOptional() @IsInt() @Min(1) contextWindow?: number;

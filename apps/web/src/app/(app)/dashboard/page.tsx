@@ -2,18 +2,20 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { MessageSquare } from "lucide-react";
+import { AlertTriangle, ListTodo, MessageSquare } from "lucide-react";
 import { MODULES } from "@/lib/modules";
 import { api } from "@/lib/api";
 import { useSession } from "@/components/session";
-import { timeAgo, type ConversationSummary } from "@/lib/types";
+import { PRIORITY_STYLE, TASK_STATUS_STYLE, timeAgo, type ConversationSummary, type TaskSummary } from "@/lib/types";
 
 export default function Dashboard() {
   const { user } = useSession();
   const [chats, setChats] = useState<ConversationSummary[] | null>(null);
+  const [tasks, setTasks] = useState<TaskSummary | null>(null);
 
   useEffect(() => {
     api<ConversationSummary[]>("/conversations?take=8").then(setChats).catch(() => setChats([]));
+    api<TaskSummary>("/tasks/summary").then(setTasks).catch(() => {});
   }, []);
 
   return (
@@ -22,6 +24,39 @@ export default function Dashboard() {
         <h1 className="text-2xl font-semibold">Welcome, {user.name.split(" ")[0]}</h1>
         <p className="text-sm text-zinc-500">Your AI workforce control system. Modules unlock as each build phase lands.</p>
       </div>
+
+      {tasks && (
+        <section className="card">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 font-medium"><ListTodo size={18} /> Tasks</h2>
+            <Link href="/tasks" className="btn">Give a task</Link>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {([["Total", tasks.total], ["Running", tasks.running], ["Done", tasks.done], ["Failed", tasks.failed], ["Urgent open", tasks.urgentOpen]] as const).map(([label, n]) => (
+              <div key={label} className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/50">
+                <p className="text-xs text-zinc-500">{label}</p><p className="text-xl font-semibold">{n}</p>
+              </div>
+            ))}
+          </div>
+          <h3 className="mt-4 mb-1 flex items-center gap-1.5 text-sm font-medium"><AlertTriangle size={15} className="text-orange-500" /> Needs attention</h3>
+          {tasks.needsAttention.length === 0 ? (
+            <p className="text-sm text-zinc-500">Nothing urgent. Failed tasks and unfinished high-priority work show up here.</p>
+          ) : (
+            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {tasks.needsAttention.map((t) => (
+                <li key={t.id}>
+                  <Link href="/tasks" className="flex items-center gap-2 py-2 text-sm hover:opacity-80">
+                    <span className={`badge shrink-0 ${PRIORITY_STYLE[t.priority]}`}>{t.priority}</span>
+                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                    <span className="hidden shrink-0 text-xs text-zinc-500 sm:inline">{t.agent?.name}</span>
+                    <span className={`badge shrink-0 ${TASK_STATUS_STYLE[t.status]}`}>{t.status.toLowerCase()}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="card">
         <div className="mb-2 flex items-center justify-between">

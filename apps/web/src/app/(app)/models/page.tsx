@@ -128,7 +128,7 @@ export default function ModelsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <PageHeader title="Models" subtitle="Connect AI providers or your own custom APIs, and manage the model catalogue. Every call goes through the AIOS gateway." />
+      <PageHeader title="Models" subtitle="Connect AI providers or your own custom APIs, and manage the model catalogue. Speed tiers tell the task router which model to use: Fast models also do the routing." />
       <ErrorBox error={error} />
       <Notice text={notice} />
 
@@ -194,7 +194,7 @@ export default function ModelsPage() {
         {models.length === 0 ? <Empty>No models yet. Add a provider (its models load automatically) or add a model by hand below.</Empty> : (
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
-              <tr><th className="pb-2">Model</th><th className="pb-2">Provider</th><th className="pb-2">$ / 1M in</th><th className="pb-2">$ / 1M out</th><th className="pb-2">Enabled</th><th /></tr>
+              <tr><th className="pb-2">Model</th><th className="pb-2">Provider</th><th className="pb-2">$ / 1M in</th><th className="pb-2">$ / 1M out</th><th className="pb-2" title="Used by the task router: Fast also routes tasks">Speed tier</th><th className="pb-2">Enabled</th><th /></tr>
             </thead>
             <tbody>
               {models.map((m) => (
@@ -212,6 +212,14 @@ export default function ModelsPage() {
                       ) : usd(m[f])}
                     </td>
                   ))}
+                  <td className="py-2">
+                    {isAdmin ? (
+                      <select className="input w-28 py-1" value={m.tier ?? ""} aria-label="Speed tier" disabled={!!busy}
+                        onChange={(e) => updateModel(m, { tier: (e.target.value || null) as AiModel["tier"] })}>
+                        <option value="">—</option><option value="fast">Fast</option><option value="balanced">Balanced</option><option value="strong">Strong</option>
+                      </select>
+                    ) : <span className="capitalize">{m.tier ?? "—"}</span>}
+                  </td>
                   <td className="py-2">
                     <input type="checkbox" checked={m.enabled} disabled={!isAdmin || !!busy} onChange={() => updateModel(m, { enabled: !m.enabled })} aria-label="Enabled" />
                   </td>
