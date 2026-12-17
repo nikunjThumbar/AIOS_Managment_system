@@ -25,6 +25,8 @@ export interface RouteDecision {
   complexity: (typeof COMPLEXITIES)[number];
   tier: Tier;
   reason: string;
+  /** Set when the task needs several specialists in order (a team plan). */
+  plan?: { agentId: string; agentName: string; goal: string }[];
 }
 
 // ---------- Keyword rules: instant, free, always available ----------
@@ -89,6 +91,7 @@ const decisionSchema = z.object({
   complexity: z.enum(COMPLEXITIES),
   tier: z.enum(TIERS),
   reason: z.string().max(400),
+  plan: z.array(z.object({ agent: z.string(), goal: z.string().min(3).max(600) })).max(5).optional().nullable(),
 });
 
 function routerPrompt(agents: RoutableAgent[]) {
@@ -99,9 +102,20 @@ function routerPrompt(agents: RoutableAgent[]) {
       '"tier":"fast|balanced|strong","reason":"<one short sentence>"}',
     'priority: critical = production down, data loss or security incident; high = blocking or urgent; low = nice to have.',
     'tier: fast = quick answers and small edits; balanced = normal development work; strong = architecture, debugging hard problems, long or risky work.',
+    'plan: ONLY when the task clearly needs 2-4 different specialists working in order (for example design, then build, then test or review), ' +
+      'add "plan":[{"agent":"<exact agent name>","goal":"<what this specialist does>"}, ...] in working order. The last step must deliver the final result. ' +
+      'For normal single-specialist work leave "plan" out. "agent" is then the specialist who leads.',
     'Agents:',
     ...agents.map((a) => `- ${a.name}: ${a.role}${a.description ? ` (${a.description})` : ''}`),
   ].join('\n');
+}
+
+function findAgent(agents: RoutableAgent[], name: string) {
+  const wanted = name.trim().toLowerCase();
+  return (
+    agents.find((a) => a.name.toLowerCase() === wanted) ??
+    agents.find((a) => wanted.includes(a.name.toLowerCase()) || a.name.toLowerCase().includes(wanted))
+  );
 }
 
 export function parseDecision(raw: string, agents: RoutableAgent[]): RouteDecision | null {
@@ -113,12 +127,17 @@ export function parseDecision(raw: string, agents: RoutableAgent[]): RouteDecisi
   } catch {
     return null;
   }
-  const wanted = parsed.agent.trim().toLowerCase();
-  const agent =
-    agents.find((a) => a.name.toLowerCase() === wanted) ??
-    agents.find((a) => wanted.includes(a.name.toLowerCase()) || a.name.toLowerCase().includes(wanted));
+  const agent = findAgent(agents, parsed.agent);
   if (!agent) return null;
-  return { agentId: agent.id, title: parsed.title, priority: parsed.priority, complexity: parsed.complexity, tier: parsed.tier, reason: parsed.reason };
+  const plan = (parsed.plan ?? [])
+    .map((p) => ({ agent: findAgent(agents, p.agent), goal: p.goal }))
+    .filter((p): p is { agent: RoutableAgent; goal: string } => !!p.agent)
+    .map((p) => ({ agentId: p.agent.id, agentName: p.agent.name, goal: p.goal }));
+  return {
+    agentId: agent.id, title: parsed.title, priority: parsed.priority, complexity: parsed.complexity, tier: parsed.tier, reason: parsed.reason,
+    // A plan only counts if at least two steps matched real agents.
+    ...(plan.length >= 2 && { plan }),
+  };
 }
 
 @Injectable()
@@ -171,7 +190,7 @@ export class TaskRouter {
             system: routerPrompt(agents),
             messages: [{ role: 'user', content: description.slice(0, 6000) }],
             temperature: 0,
-            maxOutputTokens: 800,
+            maxOutputTokens: 1200,
             reasoning: 'low',
             userId,
             source: 'router',

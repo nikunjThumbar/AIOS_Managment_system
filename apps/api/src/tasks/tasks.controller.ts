@@ -1,16 +1,21 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Logger, NotFoundException, OnModuleInit, Param, Post, Query } from '@nestjs/common';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.js';
 import { AgentRunnerService } from '../agents/agent-runner.service.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
 import { hasRole } from '../common/roles.js';
 import { TaskRouter, type Tier } from './task-router.js';
+import { WorkflowEngine, type StepSpec } from '../workflows/workflow-engine.js';
 
 class CreateTaskDto {
   @IsString() @MinLength(5) @MaxLength(20_000) description: string;
-  /** Skip the router's agent choice and send the task to this agent. */
+  /** Skip the router's agent choice and send the task to this agent (single-agent work). */
   @IsOptional() @IsString() agentId?: string;
+  /** Run this saved workflow on the task. */
+  @IsOptional() @IsString() workflowId?: string;
+  /** auto: the router decides single agent or team (default); single: one agent only. */
+  @IsOptional() @IsIn(['auto', 'single']) mode?: 'auto' | 'single';
 }
 
 /** Which tiers to try, in order, for each tier the router asks for. */
@@ -18,6 +23,13 @@ const TIER_ORDER: Record<Tier, Tier[]> = {
   strong: ['strong', 'balanced', 'fast'],
   balanced: ['balanced', 'strong', 'fast'],
   fast: ['fast', 'balanced', 'strong'],
+};
+
+/** "Design the database schema for todos and users" → "Design the database schema for todos". */
+export const stepName = (goal: string) => {
+  const words = goal.replace(/[.:;].*$/, '').trim().split(/\s+/);
+  const name = words.slice(0, 6).join(' ');
+  return (words.length > 6 ? `${name}…` : name).slice(0, 80) || 'Step';
 };
 
 const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -31,6 +43,7 @@ export class TaskService implements OnModuleInit {
     private readonly router: TaskRouter,
     private readonly runner: AgentRunnerService,
     private readonly audit: AuditService,
+    private readonly workflows: WorkflowEngine,
   ) {}
 
   /** Tasks run in this process; any still "running" after a restart were interrupted. */
@@ -48,6 +61,25 @@ export class TaskService implements OnModuleInit {
       const chosen = await this.db.agent.findFirst({ where: { id: dto.agentId, organizationId: auth.organizationId, status: { in: ['ACTIVE', 'DRAFT'] } } });
       if (!chosen) throw new BadRequestException('That agent cannot take tasks (it is missing, paused or retired)');
       route = { ...route, agentId: chosen.id, reason: `You chose ${chosen.name}. ${route.reason}` };
+    }
+
+    // Team work: a saved workflow, or the router's team plan (unless one agent was asked for).
+    let team: { name: string; steps: StepSpec[]; workflowId?: string } | null = null;
+    if (dto.workflowId) {
+      const w = await this.db.workflow.findFirst({ where: { id: dto.workflowId, organizationId: auth.organizationId } });
+      if (!w) throw new BadRequestException('Workflow not found');
+      team = { name: w.name, steps: w.steps as unknown as StepSpec[], workflowId: w.id };
+      route = { ...route, reason: `Running the "${w.name}" workflow. ${route.reason}` };
+    } else if (!dto.agentId && dto.mode !== 'single' && route.plan) {
+      team = {
+        name: `Team plan: ${route.title}`,
+        // Name each step after its job (first words of the goal); the agent's name is shown beside it anyway.
+        steps: route.plan.map((p) => ({ agentId: p.agentId, name: stepName(p.goal), instruction: p.goal })),
+      };
+    }
+    if (team) {
+      await this.workflows.validateSteps(auth.organizationId, team.steps);
+      route = { ...route, agentId: team.steps[0].agentId };
     }
 
     const planned = await this.pickModel(auth.organizationId, route.tier);
@@ -72,8 +104,16 @@ export class TaskService implements OnModuleInit {
     });
     await this.audit.log({
       organizationId: auth.organizationId, actorType: 'USER', actorId: auth.userId, action: 'task.created',
-      entityType: 'task', entityId: task.id, meta: { agent: task.agent?.name, priority: task.priority, tier: task.modelTier, routedBy: task.routedBy },
+      entityType: 'task', entityId: task.id,
+      meta: { agent: task.agent?.name, priority: task.priority, tier: task.modelTier, routedBy: task.routedBy, team: team?.steps.length ?? 0 },
     });
+    if (team) {
+      const run = await this.workflows.start({
+        organizationId: auth.organizationId, userId: auth.userId, name: team.name, input: dto.description,
+        steps: team.steps, workflowId: team.workflowId, taskId: task.id, preferredModelId: planned?.id,
+      });
+      return this.db.task.update({ where: { id: task.id }, data: { workflowRunId: run.id }, include: { agent: { select: { id: true, name: true } } } });
+    }
     void this.execute(task.id, auth, planned?.id);
     return task;
   }
@@ -86,6 +126,17 @@ export class TaskService implements OnModuleInit {
       where: { id },
       data: { status: 'RUNNING', error: null, result: null, resultMeta: undefined, startedAt: new Date(), finishedAt: null, plannedModel: planned?.displayName ?? null },
     });
+    if (task.workflowRunId) {
+      // Team task: run the same steps again as a new workflow run.
+      const prev = await this.db.workflowRun.findUniqueOrThrow({ where: { id: task.workflowRunId }, include: { steps: { orderBy: { index: 'asc' } } } });
+      const run = await this.workflows.start({
+        organizationId: auth.organizationId, userId: task.userId, name: prev.name, input: task.description, workflowId: prev.workflowId ?? undefined,
+        steps: prev.steps.filter((st) => st.agentId).map((st) => ({ agentId: st.agentId!, name: st.name, instruction: st.instruction })),
+        taskId: id, preferredModelId: planned?.id,
+      });
+      await this.db.task.update({ where: { id }, data: { workflowRunId: run.id } });
+      return { ok: true };
+    }
     void this.execute(id, auth, planned?.id);
     return { ok: true };
   }

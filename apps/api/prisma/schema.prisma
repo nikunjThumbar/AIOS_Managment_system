@@ -34,6 +34,8 @@ model Organization {
   modelCalls  ModelCall[]
   conversations Conversation[]
   tasks       Task[]
+  workflows   Workflow[]
+  workflowRuns WorkflowRun[]
 }
 
 model Membership {
@@ -223,6 +225,7 @@ model Task {
   resultMeta     Json?
   error          String?
   conversationId String?
+  workflowRunId  String? // set when a team of agents works on the task
   startedAt      DateTime?
   finishedAt     DateTime?
   createdAt      DateTime     @default(now())
@@ -231,4 +234,59 @@ model Task {
   agent          Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, createdAt])
+}
+
+// ---------- Workflows: several agents work on one task, in order ----------
+
+model Workflow {
+  id             String        @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  steps          Json // [{ agentId, name, instruction }]
+  createdById    String
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  runs           WorkflowRun[]
+}
+
+model WorkflowRun {
+  id             String            @id @default(cuid())
+  organizationId String
+  workflowId     String? // null = a team plan the task router made for one task
+  taskId         String?
+  userId         String
+  name           String
+  input          String
+  status         String            @default("RUNNING") // RUNNING | DONE | FAILED | CANCELLED
+  output         String?
+  error          String?
+  cancelRequested Boolean          @default(false)
+  createdAt      DateTime          @default(now())
+  finishedAt     DateTime?
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflow       Workflow?         @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  steps          WorkflowRunStep[]
+
+  @@index([organizationId, createdAt])
+}
+
+model WorkflowRunStep {
+  id          String      @id @default(cuid())
+  runId       String
+  index       Int
+  agentId     String?
+  agentName   String
+  name        String
+  instruction String
+  status      String      @default("PENDING") // PENDING | RUNNING | DONE | FAILED | SKIPPED
+  output      String?
+  meta        Json?
+  error       String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  run         WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, index])
 }

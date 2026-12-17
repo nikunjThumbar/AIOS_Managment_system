@@ -16,6 +16,8 @@ export interface RunAgentInput {
   versionId?: string;
   /** Use this model first (e.g. picked by the task router); the agent's own models become backups. */
   preferredModelId?: string;
+  /** Save the exchange as a chat (default). Workflow steps keep their output on the run instead. */
+  saveConversation?: boolean;
   source: GenerateRequest['source'];
 }
 
@@ -87,6 +89,8 @@ export class AgentRunnerService {
       outputTokens: result.outputTokens, costUsd: result.costUsd, latencyMs: result.latencyMs,
       sources: result.sources, steps: result.steps, fallbacks: result.fallbacks,
     };
+    if (input.saveConversation === false) return { ...result, version: v.version, conversationId: null, meta, agentName: a.name };
+
     const conversationId = await this.db.$transaction(async (tx) => {
       const convoId =
         input.conversationId ??
@@ -102,6 +106,6 @@ export class AgentRunnerService {
       return convoId;
     });
 
-    return { ...result, version: v.version, conversationId, meta };
+    return { ...result, version: v.version, conversationId, meta, agentName: a.name };
   }
 }

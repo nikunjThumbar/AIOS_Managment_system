@@ -42,4 +42,15 @@ describe('task router', () => {
     expect(parseDecision('{"agent":"Researcher","title":"x y","priority":"urgent","complexity":"simple","tier":"fast","reason":"r"}', agents)).toBeNull();
     expect(parseDecision('no json here', agents)).toBeNull();
   });
+
+  it('keeps a team plan only when at least two steps match real agents', () => {
+    const base = '"title":"Shop feature","priority":"medium","complexity":"complex","tier":"strong","reason":"r"';
+    const team = parseDecision(`{"agent":"Shopify Developer",${base},"plan":[{"agent":"PHP & Laravel Developer","goal":"Build the API"},{"agent":"Shopify Developer","goal":"Build the theme part"},{"agent":"Ghost","goal":"Unknown agent step"}]}`, agents);
+    expect(team?.plan).toEqual([
+      { agentId: 'php', agentName: 'PHP & Laravel Developer', goal: 'Build the API' },
+      { agentId: 'shop', agentName: 'Shopify Developer', goal: 'Build the theme part' },
+    ]);
+    const solo = parseDecision(`{"agent":"Shopify Developer",${base},"plan":[{"agent":"Shopify Developer","goal":"Do it all"}]}`, agents);
+    expect(solo?.plan).toBeUndefined();
+  });
 });

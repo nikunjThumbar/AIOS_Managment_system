@@ -187,7 +187,7 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Model speed tiers (Fast / Balanced / Strong) set on the Models page; the task runs on the matching model, the agent's own models as backups
 - [x] Tasks run in the background, refresh live, keep the routing reason, and continue as a chat
 - [x] "Needs attention" on the dashboard: failed tasks and unfinished high/critical work
-- [ ] Multi-agent tasks (split one task across several agents) — Phase 3 workflows
+- [x] Multi-agent tasks: the router proposes a team plan when a task needs several specialists
 
 ### Phase 2 — Control + Security (weeks 4–5) · *modules 6, 8*
 - [ ] Tool system: built-in tools (web search, HTTP request, send email, database query, file read)
@@ -199,15 +199,13 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 
 **Done when:** an agent tries to send an email, the run waits, a human approves it in the inbox, and the run continues. Pressing Stop All halts every agent.
 
-### Phase 3 — Workflows (weeks 6–8) · *module 2*
-- [ ] Sequential workflows: agent steps, approval steps, data passed between steps
-- [ ] Run history with a step-by-step timeline
-- [ ] Conditions, parallel steps, retries, timeouts
-- [ ] Visual builder (React Flow)
-- [ ] Triggers: manual, schedule, webhook
-- [ ] Workflow templates: Research Report, Lead Qualification, Content Pipeline
-
-**Done when:** the "Research → Analyse → Write → Review" workflow runs from one click and produces a final report.
+### Phase 3 — Workflows ✅ core done (2026-12-17) · *module 2*
+- [x] Workflows: ordered steps, each an agent with its own job; every step gets the task plus the team's work so far (trimmed for token limits); the last step delivers the result
+- [x] Workflow builder (add, reorder, remove steps) and 5 starter workflows: Build a feature, Research report, Shopify fix, Secure Laravel feature, Database change
+- [x] Live run view: step timeline, outputs, models, timings, sources; cancel between steps; failures skip the remaining steps
+- [x] Tasks run as a team: router team plans or a chosen saved workflow; the final result becomes a chat with the last agent; retry re-runs the team
+- [ ] Conditions, parallel steps, human approval steps (after Phase 2 Control Center)
+- [ ] Visual drag-and-drop builder (React Flow); schedule and webhook triggers
 
 ### Phase 4 — Memory & Knowledge (weeks 9–10) · *module 7*
 - [ ] Knowledge collections; upload PDF, DOCX and TXT; chunk and embed

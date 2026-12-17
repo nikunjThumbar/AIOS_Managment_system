@@ -109,7 +109,7 @@ export interface Task {
   complexity: "simple" | "moderate" | "complex"; modelTier: "fast" | "balanced" | "strong" | null;
   agentId: string | null; agent: { id: string; name: string } | null;
   plannedModel: string | null; answeredBy: string | null; routedBy: string | null; routerReason: string | null; routingMs: number | null;
-  result: string | null; resultMeta: CallMeta | null; error: string | null; conversationId: string | null;
+  result: string | null; resultMeta: CallMeta | null; error: string | null; conversationId: string | null; workflowRunId: string | null;
   startedAt: string | null; finishedAt: string | null; createdAt: string; userId: string;
 }
 
@@ -133,3 +133,32 @@ export const TASK_STATUS_STYLE: Record<TaskStatus, string> = {
 };
 
 export const TIER_LABEL = { fast: "Fast", balanced: "Balanced", strong: "Strong" } as const;
+
+export interface WorkflowStep { agentId: string; name: string; instruction: string; agentName?: string }
+
+export interface Workflow {
+  id: string; name: string; description: string | null; steps: WorkflowStep[]; updatedAt: string; _count?: { runs: number };
+}
+
+export type RunStatus = "RUNNING" | "DONE" | "FAILED" | "CANCELLED";
+export type StepStatus = "PENDING" | "RUNNING" | "DONE" | "FAILED" | "SKIPPED";
+
+export interface WorkflowRunStep {
+  id?: string; index: number; agentId?: string | null; agentName: string; name: string; instruction?: string; status: StepStatus;
+  output?: string | null; meta?: CallMeta | null; error?: string | null; startedAt?: string | null; finishedAt?: string | null;
+}
+
+export interface WorkflowRun {
+  id: string; name: string; input: string; status: RunStatus; output: string | null; error: string | null;
+  workflowId: string | null; taskId: string | null; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
+  steps: WorkflowRunStep[];
+}
+
+export const STEP_STYLE: Record<StepStatus | RunStatus, string> = {
+  PENDING: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400",
+  RUNNING: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+  DONE: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  FAILED: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
+  SKIPPED: "bg-zinc-100 text-zinc-400 line-through dark:bg-zinc-800",
+  CANCELLED: "bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300",
+};

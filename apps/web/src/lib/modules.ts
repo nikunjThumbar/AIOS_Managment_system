@@ -13,7 +13,7 @@ export const MODULES: AiosModule[] = [
   { slug: "agents", name: "Agents", icon: Bot, phase: 1,
     summary: "Create, register, activate, pause and manage AI agents, each with a clear role.",
     features: ["Agent registry with role, instructions, model and tools", "Lifecycle: Draft → Active → Paused → Retired", "Versioning and rollback", "Playground to test before activating"] },
-  { slug: "workflows", name: "Workflows", icon: Workflow, phase: 3,
+  { slug: "workflows", name: "Workflows", icon: Workflow, phase: 3, // live
     summary: "Connect agents: one researches, another analyses, another prepares the final output.",
     features: ["Sequential pipelines, then branches and parallel steps", "Human approval steps", "Run history with step timeline", "Visual drag-and-drop builder"] },
   { slug: "models", name: "Models", icon: Cpu, phase: 1,

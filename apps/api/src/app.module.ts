@@ -13,6 +13,8 @@ import { GatewayService } from './models/gateway.service.js';
 import { AgentRunnerService } from './agents/agent-runner.service.js';
 import { TaskRouter } from './tasks/task-router.js';
 import { TasksController, TaskService } from './tasks/tasks.controller.js';
+import { WorkflowEngine } from './workflows/workflow-engine.js';
+import { WorkflowsController } from './workflows/workflows.controller.js';
 import { AgentsController } from './agents/agents.controller.js';
 import { UsageController } from './usage/usage.controller.js';
 import { ConversationsController } from './conversations/conversations.controller.js';
@@ -36,7 +38,7 @@ class HealthController {
     PrismaModule,
     AuditModule,
   ],
-  controllers: [HealthController, AuthController, OrgsController, ModelsController, AgentsController, UsageController, ConversationsController, TasksController],
-  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, GatewayService, AgentRunnerService, TaskRouter, TaskService],
+  controllers: [HealthController, AuthController, OrgsController, ModelsController, AgentsController, UsageController, ConversationsController, TasksController, WorkflowsController],
+  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, GatewayService, AgentRunnerService, TaskRouter, TaskService, WorkflowEngine],
 })
 export class AppModule {}

@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ChevronDown, ChevronRight, Globe, MessageSquare, RotateCcw, Send, Trash2, Zap } from "lucide-react";
+import { ChevronDown, ChevronRight, Globe, MessageSquare, RotateCcw, Send, Trash2, Users, Zap } from "lucide-react";
 import { api, hasRole } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { Empty, ErrorBox, PageHeader } from "@/components/ui";
 import {
   PRIORITY_STYLE, TASK_STATUS_STYLE, TIER_LABEL, metaLine, timeAgo,
-  type Agent, type Task, type TaskStatus,
+  type Agent, type Task, type TaskStatus, type Workflow,
 } from "@/lib/types";
 
 const FILTERS: { label: string; value: TaskStatus | "" }[] = [
@@ -34,9 +34,10 @@ function TaskCard({ t, open, onToggle, onRetry, onDelete, canEdit }: {
             <span className="font-medium">{t.title}</span>
             <span className={`badge ${PRIORITY_STYLE[t.priority]}`}>{t.priority}</span>
             <span className={`badge ${TASK_STATUS_STYLE[t.status]}`}>{running ? "running…" : t.status.toLowerCase()}</span>
+            {t.workflowRunId && <span className="badge bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"><Users size={12} className="mr-1" /> team</span>}
           </div>
           <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-500">
-            <span>Agent: <b className="font-medium text-zinc-700 dark:text-zinc-300">{t.agent?.name ?? "—"}</b></span>
+            <span>{t.workflowRunId ? (running ? "Team, starting with" : "Final step by") : "Agent"}: <b className="font-medium text-zinc-700 dark:text-zinc-300">{t.agent?.name ?? "—"}</b></span>
             <span>{t.complexity} · {t.modelTier ? `${TIER_LABEL[t.modelTier]} model` : "agent's model"}{t.plannedModel ? ` (${t.plannedModel})` : ""}</span>
             {t.answeredBy && t.answeredBy !== t.plannedModel && <span>answered by {t.answeredBy}</span>}
             {seconds(t) && <span>{seconds(t)}</span>}
@@ -57,7 +58,7 @@ function TaskCard({ t, open, onToggle, onRetry, onDelete, canEdit }: {
             <p className="mt-1 whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">{t.description}</p>
           </details>
 
-          {running && <p className="text-zinc-500">The agent is working on it… this page updates by itself.</p>}
+          {running && <p className="text-zinc-500">{t.workflowRunId ? "The team is working on it step by step" : "The agent is working on it"}… this page updates by itself.</p>}
           {t.error && <ErrorBox error={t.error} />}
           {t.result && (
             <div>
@@ -81,6 +82,7 @@ function TaskCard({ t, open, onToggle, onRetry, onDelete, canEdit }: {
           )}
 
           <div className="flex flex-wrap gap-2">
+            {t.workflowRunId && <Link className="btn-ghost" href={`/workflows/runs/${t.workflowRunId}`}><Users size={14} /> View team steps</Link>}
             {t.conversationId && t.agentId && (
               <Link className="btn-ghost" href={`/agents/${t.agentId}?c=${t.conversationId}`}><MessageSquare size={14} /> Continue in chat</Link>
             )}
@@ -98,6 +100,7 @@ export default function TasksPage() {
   const canEdit = hasRole(me.role, "OPERATOR");
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [filter, setFilter] = useState<TaskStatus | "">("");
   const [open, setOpen] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -108,6 +111,7 @@ export default function TasksPage() {
   useEffect(() => {
     load().catch((e: Error) => setError(e.message));
     api<Agent[]>("/agents").then((a) => setAgents(a.filter((x) => x.status === "ACTIVE" || x.status === "DRAFT"))).catch(() => {});
+    api<Workflow[]>("/workflows").then(setWorkflows).catch(() => {});
   }, [load]);
 
   // Refresh every 3 seconds while any task is still running.
@@ -121,7 +125,13 @@ export default function TasksPage() {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    const data = Object.fromEntries([...new FormData(form)].filter(([, v]) => v !== ""));
+    const fd = new FormData(form);
+    // "who" encodes how the work is done: router decides, one agent, a chosen agent, or a saved workflow.
+    const who = String(fd.get("who") ?? "");
+    const data: Record<string, string> = { description: String(fd.get("description") ?? "") };
+    if (who === "single") data.mode = "single";
+    else if (who.startsWith("agent:")) data.agentId = who.slice(6);
+    else if (who.startsWith("workflow:")) data.workflowId = who.slice(9);
     setSending(true);
     setError("");
     try {
@@ -144,7 +154,7 @@ export default function TasksPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <PageHeader title="Tasks" subtitle="Describe the work. A fast router model picks the right specialist, the priority and how strong a model the job needs — in about a second." />
+      <PageHeader title="Tasks" subtitle="Describe the work. A fast router model picks the right specialist — or a team of specialists for bigger jobs — plus the priority and how strong a model it needs, in about a second." />
       <ErrorBox error={error} />
 
       {canEdit && (
@@ -153,9 +163,17 @@ export default function TasksPage() {
           <textarea className="input min-h-28" id="description" name="description" required minLength={5}
             placeholder="e.g. Our Laravel API returns 500 when a user uploads a profile photo larger than 2 MB. Find the cause and fix it." />
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <select className="input w-auto" name="agentId" defaultValue="" aria-label="Agent">
-              <option value="">Let the router choose the agent</option>
-              {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            <select className="input w-auto max-w-full" name="who" defaultValue="" aria-label="Who does the task">
+              <option value="">Router decides: one agent or a team</option>
+              <option value="single">Router picks one agent only</option>
+              {workflows.length > 0 && (
+                <optgroup label="Team workflow">
+                  {workflows.map((w) => <option key={w.id} value={`workflow:${w.id}`}>{w.name} ({w.steps.length} steps)</option>)}
+                </optgroup>
+              )}
+              <optgroup label="Specific agent">
+                {agents.map((a) => <option key={a.id} value={`agent:${a.id}`}>{a.name}</option>)}
+              </optgroup>
             </select>
             <button className="btn" disabled={sending}><Send size={16} /> {sending ? "Routing…" : "Send task"}</button>
           </div>
