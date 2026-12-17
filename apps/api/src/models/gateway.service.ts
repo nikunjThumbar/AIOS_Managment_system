@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { generateText, isStepCount, type ModelMessage } from 'ai';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { languageModel, webSearchTools } from './provider-adapters.js';
-import { buildResearchTools, collectSources, type ResearchTrace } from '../tools/research-tools.js';
+import { buildResearchTools, collectSources, groqBrowsedPages, type ResearchTrace } from '../tools/research-tools.js';
 
 /** Upper bound on model-tool round trips in one run. */
 const MAX_TOOL_STEPS = 8;
@@ -53,8 +53,8 @@ export class GatewayService {
     if (!model) throw new BadRequestException('Model not found');
     if (!model.enabled || !model.provider.enabled) throw new BadRequestException('Model or provider is disabled');
 
-    if (req.webSearch && !webSearchTools(model.provider))
-      throw new BadRequestException('Web search needs a Google Gemini model. Pick one on the agent, or turn web search off.');
+    if (req.webSearch && !webSearchTools(model.provider, model.modelId))
+      throw new BadRequestException('Built-in web search needs a Gemini model or a Groq GPT-OSS model. Pick one on the agent, or turn it off.');
 
     const started = Date.now();
     let text = '';
@@ -82,7 +82,7 @@ export class GatewayService {
           // Free tiers often return temporary 429/503 "high demand" errors; retry with backoff before giving up.
           maxRetries: 5,
           ...((req.webSearch || req.tools?.length) && {
-            tools: { ...(req.webSearch && webSearchTools(model.provider)), ...buildResearchTools(req.tools ?? [], trace) },
+            tools: { ...(req.webSearch && webSearchTools(model.provider, model.modelId)), ...buildResearchTools(req.tools ?? [], trace) },
             stopWhen: isStepCount(MAX_TOOL_STEPS),
             onStepEnd: ({ toolCalls }: { toolCalls: { toolName: string }[] }) =>
               this.log.log(`${model.modelId} step done at ${((Date.now() - started) / 1000).toFixed(1)}s; tools: ${toolCalls.map((c) => c.toolName).join(', ') || 'none (final answer)'}`),
@@ -93,7 +93,14 @@ export class GatewayService {
         });
         text = result.text;
         // De-duplicated web pages the answer was grounded on.
-        sources = collectSources(trace, result.sources, text);
+        // Groq's built-in browser search reports the pages it used only in the raw response ("executed_tools").
+        const browsed = groqBrowsedPages(result.steps.map((st) => st.response?.body));
+        if (browsed.length) {
+          this.log.log(`${model.modelId} browser search used ${browsed.length} pages`);
+          // GPT-OSS cites with internal markers like 【1†L8-L15】 that mean nothing to readers.
+          text = text.replace(/\s?【[^】]*】/g, '');
+        }
+        sources = collectSources(trace, [...result.sources, ...browsed], text);
         inputTokens = result.usage.inputTokens ?? 0;
         outputTokens = result.usage.outputTokens ?? 0;
       }

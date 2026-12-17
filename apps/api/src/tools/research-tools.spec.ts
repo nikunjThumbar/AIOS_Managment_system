@@ -1,4 +1,4 @@
-import { collectSources, htmlToText, readPage } from './research-tools.js';
+import { collectSources, groqBrowsedPages, htmlToText, readPage } from './research-tools.js';
 
 describe('research tools', () => {
   it('extracts readable text and drops scripts, styles and navigation', () => {
@@ -41,6 +41,16 @@ describe('research tools', () => {
       { url: 'https://read.example/a', title: 'Opened page' },
       { url: 'https://news.example/cited', title: 'Cited result' },
       { url: 'https://provider.example/x', title: 'From provider' },
+    ]);
+  });
+
+  it('reads the pages Groq browser search used from raw responses', () => {
+    const body = { choices: [{ message: { executed_tools: [{ search_results: { results: [
+      { url: 'https://a.example/1', title: 'A' }, { url: 'https://a.example/1', title: 'dup' }, { url: 'javascript:x' }, { url: 'https://b.example/2' },
+    ] } }] } }] };
+    expect(groqBrowsedPages([undefined, body])).toEqual([
+      { sourceType: 'url', url: 'https://a.example/1', title: 'A' },
+      { sourceType: 'url', url: 'https://b.example/2', title: undefined },
     ]);
   });
 });

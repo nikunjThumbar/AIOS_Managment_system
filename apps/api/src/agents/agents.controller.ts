@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.js';
 import { GatewayService } from '../models/gateway.service.js';
 import { TOOL_NAMES } from '../tools/research-tools.js';
+import { hasBuiltInSearch } from '../models/provider-adapters.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
 
 export const AGENT_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'RETIRED'] as const;
@@ -70,11 +71,11 @@ export class AgentsController {
   private async assertModel(auth: AuthContext, aiModelId: string, webSearch?: boolean) {
     const m = await this.db.aiModel.findFirst({
       where: { id: aiModelId, organizationId: auth.organizationId },
-      include: { provider: { select: { type: true } } },
+      include: { provider: true },
     });
     if (!m) throw new BadRequestException('Unknown model');
-    if (webSearch && m.provider.type !== 'google')
-      throw new BadRequestException('Web search works with Google Gemini models. Pick a Gemini model or turn web search off.');
+    if (webSearch && !hasBuiltInSearch(m.provider, m.modelId))
+      throw new BadRequestException('Built-in web search works with Gemini models and Groq GPT-OSS models. Pick one of those or turn it off.');
   }
 
   private log(auth: AuthContext, action: string, id: string, meta?: Record<string, unknown>) {

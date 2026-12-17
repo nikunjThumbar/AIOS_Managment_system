@@ -364,3 +364,18 @@ export function collectSources(
   for (const src of providerSources) if (src.sourceType === 'url' && src.url && !all.has(src.url)) all.set(src.url, src.title);
   return [...all].map(([url, title]) => ({ url, title }));
 }
+
+/**
+ * Pages Groq's built-in browser search used, read from raw Groq responses
+ * (choices[].message.executed_tools[].search_results.results[]). De-duplicated, at most 12.
+ */
+export function groqBrowsedPages(bodies: unknown[]) {
+  type Body = { choices?: { message?: { executed_tools?: { search_results?: { results?: { url?: string; title?: string }[] } }[] } }[] };
+  const seen = new Map<string, string | undefined>();
+  for (const body of bodies as Body[])
+    for (const choice of body?.choices ?? [])
+      for (const t of choice.message?.executed_tools ?? [])
+        for (const r of t.search_results?.results ?? [])
+          if (r.url && /^https?:/.test(r.url) && !seen.has(r.url) && seen.size < 12) seen.set(r.url, r.title);
+  return [...seen].map(([url, title]) => ({ sourceType: 'url', url, title }));
+}
