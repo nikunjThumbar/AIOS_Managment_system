@@ -11,7 +11,7 @@ It needs Chrome 116 or newer (or Edge, Brave and other Chromium browsers).
 
 ## Install (for colleagues)
 
-1. Download `releases/aios-extension-v0.1.0.zip` and unzip it to a folder you will keep (for example `C:\AIOS-extension`). Chrome reads the extension from that folder, so do not delete it.
+1. Download `releases/aios-extension-v0.1.1.zip` and unzip it to a folder you will keep (for example `C:\AIOS-extension`). Chrome reads the extension from that folder, so do not delete it.
 2. In Chrome open `chrome://extensions`, switch on **Developer mode** (top right), press **Load unpacked** and choose the unzipped folder.
 3. Pin the extension (puzzle icon, then the pin) so the **A** icon is always visible.
 4. The settings page opens by itself. In **AIOS → Settings → Browser extension** create a token, copy it, and paste it with your AIOS address into the extension.

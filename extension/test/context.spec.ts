@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMessage, hostOf, MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, parseMessage } from '../src/context.js';
+import { buildMessage, hostOf, MAX_CONTEXT_CHARS, MAX_CONTEXTS, MAX_MESSAGE_CHARS, MAX_QUESTION_CHARS, parseMessage } from '../src/context.js';
 
 const page = { kind: 'page' as const, title: 'Pricing "2026"', url: 'https://example.com/pricing?x=1', text: 'Plan A costs 10 USD.' };
 
@@ -23,10 +23,32 @@ describe('page context in messages', () => {
 
   it('keeps messages inside the limits the server accepts', () => {
     const huge = { ...page, text: 'x'.repeat(50_000) };
-    const msg = buildMessage('y'.repeat(30_000), [huge]);
-    expect(msg.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
     const onlyContext = buildMessage('Q', [huge]);
-    expect(onlyContext.length).toBeLessThan(MAX_CONTEXT_CHARS + 500);
+    expect(onlyContext.length).toBeLessThan(MAX_CONTEXT_CHARS + 700);
+    expect(buildMessage('y'.repeat(30_000), [huge, huge, huge, huge]).length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+  });
+
+  it('never loses the question when several long pages are shared', () => {
+    const pages = ['one', 'two', 'three', 'four'].map((n) => ({ ...page, title: `Tab ${n}`, url: `https://example.com/${n}`, text: `${n} `.repeat(20_000) }));
+    for (const count of [1, 2, 3, 4]) {
+      const msg = buildMessage('Compare these pages and list the differences.', pages.slice(0, count));
+      expect(msg.endsWith('Compare these pages and list the differences.')).toBe(true);
+      expect(msg.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+      const parsed = parseMessage(msg);
+      expect(parsed.question).toBe('Compare these pages and list the differences.');
+      expect(parsed.contexts.map((c) => c.title)).toEqual(['one', 'two', 'three', 'four'].slice(0, count).map((n) => `Tab ${n}`));
+      for (const c of parsed.contexts) expect(c.chars).toBeGreaterThan(1500); // every page keeps a useful share
+    }
+    // A very long question is kept whole up to its limit, and pages shrink to fit.
+    const long = 'q'.repeat(MAX_QUESTION_CHARS);
+    const msg = buildMessage(long, pages);
+    expect(msg.endsWith(long)).toBe(true);
+    expect(msg.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+  });
+
+  it('shares at most the allowed number of pages', () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...page, url: `https://example.com/${i}` }));
+    expect(parseMessage(buildMessage('Q', many)).contexts).toHaveLength(MAX_CONTEXTS);
   });
 
   it('names the site without the path', () => {

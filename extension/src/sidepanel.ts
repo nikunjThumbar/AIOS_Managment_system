@@ -1,5 +1,5 @@
 import { AiosError, createClient } from './api.js';
-import { buildMessage, hostOf, parseMessage, type PageContext } from './context.js';
+import { buildMessage, hostOf, MAX_CONTEXTS, MAX_QUESTION_CHARS, parseMessage, type PageContext } from './context.js';
 import { clear, h, timeAgo } from './dom.js';
 import { extractPage, type PageText } from './inject.js';
 import { MAX_CONTEXT_CHARS } from './context.js';
@@ -141,7 +141,7 @@ async function chatView(view: HTMLElement) {
   const chips = h('div', { class: 'chips' });
   const quick = h('div', { class: 'quick' });
   const status = h('div', { class: 'small muted', style: 'min-height:16px' });
-  const input = h('textarea', { placeholder: canRun() ? 'Ask your agent… (Enter to send, Shift+Enter for a new line)' : 'Your role cannot run agents', 'aria-label': 'Message', disabled: !canRun() });
+  const input = h('textarea', { maxlength: MAX_QUESTION_CHARS, placeholder: canRun() ? 'Ask your agent… (Enter to send, Shift+Enter for a new line)' : 'Your role cannot run agents', 'aria-label': 'Message', disabled: !canRun() });
   const send = h('button', { class: 'btn', type: 'button' }, 'Send');
   const picker = h('select', { 'aria-label': 'Agent' }, ...usable.map((a) => h('option', { value: a.id, ...(a.id === agentId && { selected: true }) }, `${a.name}${a.status === 'DRAFT' ? ' (draft)' : ''}`)));
 
@@ -220,7 +220,9 @@ async function chatView(view: HTMLElement) {
       if (!page) throw new Error('Could not read the page.');
       const text = kind === 'selection' ? page.selection : page.text;
       if (!text.trim()) throw new Error(kind === 'selection' ? 'Select some text on the page first.' : 'There is no readable text on this page.');
-      contexts = [...contexts.filter((c) => !(c.kind === kind && c.url === page.url)), { kind, title: page.title, url: page.url, text }];
+      const others = contexts.filter((c) => !(c.kind === kind && c.url === page.url));
+      if (others.length >= MAX_CONTEXTS) throw new Error(`You can share up to ${MAX_CONTEXTS} pages or selections at once. Remove one with × first.`);
+      contexts = [...others, { kind, title: page.title, url: page.url, text }];
       renderChips();
       if (kind === 'page' && page.truncated) status.textContent = 'The page is long: the first part was added.';
       input.focus();

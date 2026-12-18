@@ -2,6 +2,12 @@
 
 export const MAX_CONTEXT_CHARS = 12_000;
 export const MAX_MESSAGE_CHARS = 20_000;
+/** How many pages or selections can be shared in one message. */
+export const MAX_CONTEXTS = 4;
+/** The longest question; the rest of the room goes to the pages. */
+export const MAX_QUESTION_CHARS = 12_000;
+/** Room kept for each page's heading (title and address are cut to fit inside this). */
+const HEADER_ROOM = 600;
 
 export interface PageContext {
   kind: 'page' | 'selection';
@@ -13,14 +19,22 @@ export interface PageContext {
 const START = '[Web page context';
 const END = '[End of web page context]';
 
-/** Page text goes first, clearly fenced, so the agent knows which part is the person's question. */
+/**
+ * Page text goes first, clearly fenced, so the agent knows which part is the person's question.
+ * The question is always kept whole: the pages share whatever room is left, so several long pages
+ * are each shortened instead of pushing the question out of the message.
+ */
 export function buildMessage(question: string, contexts: PageContext[]): string {
-  const blocks = contexts.map(
+  const q = question.trim().slice(0, MAX_QUESTION_CHARS);
+  const used = contexts.slice(0, MAX_CONTEXTS);
+  const room = MAX_MESSAGE_CHARS - q.length;
+  const each = used.length ? Math.min(MAX_CONTEXT_CHARS, Math.floor(room / used.length) - HEADER_ROOM) : 0;
+  const blocks = used.map(
     (c) =>
       `${START} — ${c.kind === 'selection' ? 'selected text from ' : ''}"${c.title.replace(/"/g, "'").slice(0, 120)}" — ${c.url.slice(0, 300)}]\n` +
-      `${c.text.slice(0, MAX_CONTEXT_CHARS)}\n${END}\n\n`,
+      `${c.text.slice(0, Math.max(0, each))}\n${END}\n\n`,
   );
-  return (blocks.join('') + question.trim()).slice(0, MAX_MESSAGE_CHARS);
+  return blocks.join('') + q;
 }
 
 export interface ParsedMessage {
