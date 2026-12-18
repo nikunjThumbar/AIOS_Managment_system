@@ -73,13 +73,13 @@
       executeScript: async ({ func, args = [] }) => {
         const w = frame.contentWindow;
         const fn = w.eval(`(${func.toString()})`);
-        const result = fn(...args);
+        const result = await fn(...args);
         return [{ result: { ...result, url: 'https://news.example.com/acme-q4' } }];
       },
     },
-    permissions: { request: async () => true, contains: async () => true },
+    permissions: { request: async () => true, contains: async () => false, remove: async () => true },
     action: { setBadgeText: async ({ text }) => void (window.__harness.badge = text), setBadgeBackgroundColor: async () => {}, setTitle: async () => {} },
-    sidePanel: { open: async () => {}, setPanelBehavior: async () => {} },
+    sidePanel: { open: async () => {}, setPanelBehavior: async () => {}, setOptions: async () => {} },
     notifications: { create() {}, clear() {}, onClicked: { addListener() {} } },
     alarms: { create() {}, get() {}, onAlarm: { addListener() {} } },
     contextMenus: { create() {}, removeAll() {}, onClicked: { addListener() {} } },

@@ -54,6 +54,22 @@ export function parseMessage(content: string): ParsedMessage {
   return { question: rest, contexts };
 }
 
+/**
+ * Does this message talk about the page the person is looking at ("summarize this article",
+ * "check the current tab and tell me the key points")? Then the extension reads that tab by itself,
+ * so nobody has to press the ＋ Page button first.
+ */
+export function looksLikePageQuestion(message: string): boolean {
+  const m = message.toLowerCase();
+  const thing = '(?:page|tab|article|site|website|web ?page|story|post|blog|document|link|screen)';
+  return (
+    new RegExp(`\\b(?:this|current|open|active|opened|the (?:open|current|active)|my (?:current|open))\\s+${thing}\\b`).test(m) ||
+    new RegExp(`\\b(?:on|in|from|of) the ${thing}\\b`).test(m) ||
+    /\b(?:summari[sz]e|summary of|tl;?dr|key points (?:of|from)|read|check|analy[sz]e|explain|translate)\s+(?:this|it|that)\b/.test(m) ||
+    /\bthe article\b/.test(m)
+  );
+}
+
 export const hostOf = (url: string) => {
   try {
     return new URL(url).hostname;

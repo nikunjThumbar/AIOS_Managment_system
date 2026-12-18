@@ -1,6 +1,6 @@
 {
   "name": "aios-extension",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "AIOS Assistant: use your company's AIOS agents from any page in Chrome.",

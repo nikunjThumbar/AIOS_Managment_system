@@ -15,6 +15,14 @@ async function render() {
   const address = h('input', { class: 'input', id: 'address', type: 'text', placeholder: 'https://aios.yourcompany.com', value: settings?.baseUrl ?? '', autocomplete: 'off' });
   const token = h('input', { class: 'input', id: 'token', type: 'password', placeholder: settings ? 'Saved. Paste a new token to replace it' : 'aios_…', autocomplete: 'off', spellcheck: 'false' });
   const notify = h('input', { type: 'checkbox', id: 'notify', checked: settings?.notify ?? true });
+  const autoRead = h('input', { type: 'checkbox', id: 'autoRead', checked: settings?.autoRead ?? true });
+  const ALL_SITES = { origins: ['https://*/*', 'http://*/*'] };
+  const allSites = h('input', { type: 'checkbox', id: 'allSites', checked: await chrome.permissions.contains(ALL_SITES) });
+  allSites.addEventListener('change', async () => {
+    // Chrome shows its own warning and the person decides; turning it off takes the permission back.
+    if (allSites.checked) allSites.checked = await chrome.permissions.request(ALL_SITES);
+    else await chrome.permissions.remove(ALL_SITES);
+  });
   const connect = h('button', { class: 'btn', type: 'submit' }, settings ? 'Save and test' : 'Connect');
 
   const form = h(
@@ -31,7 +39,7 @@ async function render() {
           // Chrome asks the person to allow this one address. The extension cannot reach any other site.
           const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
           if (!granted) throw new Error('Chrome needs your permission to connect to that address. Press Connect again and allow it.');
-          const candidate = { baseUrl: origin, token: tokenValue, notify: notify.checked };
+          const candidate = { baseUrl: origin, token: tokenValue, notify: notify.checked, autoRead: autoRead.checked };
           const me = await createClient(async () => candidate).me();
           await saveSettings(candidate);
           void chrome.runtime.sendMessage({ type: 'poll-now' });
@@ -50,6 +58,12 @@ async function render() {
     h('div', {}, h('label', { for: 'address' }, 'Your AIOS address'), address, h('div', { class: 'muted small' }, 'The web address your team uses to open AIOS.')),
     h('div', {}, h('label', { for: 'token' }, 'Your personal token'), token, h('div', { class: 'muted small' }, 'Create it in AIOS: Settings → Browser extension → Create token.')),
     h('label', { class: 'row', for: 'notify', style: 'font-weight:500' }, notify, 'Notify me when an agent needs my approval'),
+    h('div', {},
+      h('label', { class: 'row', for: 'autoRead', style: 'font-weight:500;margin-bottom:0' }, autoRead, 'Read the current tab by itself when my message is about it'),
+      h('div', { class: 'muted small' }, 'For example “summarize this article” or “check the current tab”. The page is scrolled through and read, then the answer appears in the chat.')),
+    h('div', {},
+      h('label', { class: 'row', for: 'allSites', style: 'font-weight:500;margin-bottom:0' }, allSites, 'Let it read any tab without clicking the AIOS icon each time'),
+      h('div', { class: 'muted small' }, 'Chrome will warn that the extension can “read and change all your data on all websites”. AIOS still reads a page only when you ask it to (a message about the page, ＋ Page, or the right-click menu). Leave this off if you prefer to click the icon on each page.')),
     h('div', { class: 'row' }, connect),
   );
 

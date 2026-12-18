@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ChevronDown, ChevronRight, Globe, MessageSquare, RotateCcw, Send, Trash2, Users, Zap } from "lucide-react";
+import { ChevronDown, ChevronRight, Globe, Loader2, MessageSquare, RotateCcw, Send, Trash2, Users, Zap } from "lucide-react";
 import { api, hasRole } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { Empty, ErrorBox, PageHeader } from "@/components/ui";
@@ -161,7 +161,15 @@ export default function TasksPage() {
         <form onSubmit={submit} className="card space-y-3">
           <label className="label" htmlFor="description">New task</label>
           <textarea className="input min-h-28" id="description" name="description" required minLength={5}
-            placeholder="e.g. Our Laravel API returns 500 when a user uploads a profile photo larger than 2 MB. Find the cause and fix it." />
+            placeholder="e.g. Our Laravel API returns 500 when a user uploads a profile photo larger than 2 MB. Find the cause and fix it."
+            onKeyDown={(e) => {
+              // Enter sends; Shift+Enter makes a new line.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }} />
+          <p className="-mt-1 text-xs text-zinc-500">Press Enter to send · Shift+Enter for a new line</p>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <select className="input w-auto max-w-full" name="who" defaultValue="" aria-label="Who does the task">
               <option value="">Router decides: one agent or a team</option>
@@ -175,7 +183,9 @@ export default function TasksPage() {
                 {agents.map((a) => <option key={a.id} value={`agent:${a.id}`}>{a.name}</option>)}
               </optgroup>
             </select>
-            <button className="btn" disabled={sending}><Send size={16} /> {sending ? "Routing…" : "Send task"}</button>
+            <button className="btn !px-3" disabled={sending} aria-label={sending ? "Sending task" : "Send task"} title={sending ? "Routing…" : "Send task (Enter)"}>
+              {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+            </button>
           </div>
         </form>
       )}

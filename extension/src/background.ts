@@ -18,22 +18,28 @@ function scheduleBadgeCheck() {
   });
 }
 
+/** One panel for the whole window: it stays open when you switch tabs (a tab-specific panel would not). */
+function setupPanel() {
+  void chrome.sidePanel.setOptions({ path: 'sidepanel.html', enabled: true });
+  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+}
+
 chrome.runtime.onInstalled.addListener((details) => {
   setupMenus();
   scheduleBadgeCheck();
-  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  setupPanel();
   if (details.reason === 'install') void chrome.runtime.openOptionsPage();
 });
 chrome.runtime.onStartup.addListener(() => {
   scheduleBadgeCheck();
-  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  setupPanel();
 });
 
 /** Right-click: open the panel at once (while the click still counts), then hand it the page text. */
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab?.id) return;
   const tabId = tab.id;
-  void chrome.sidePanel.open({ tabId });
+  void chrome.sidePanel.open({ windowId: tab.windowId });
   void (async () => {
     const kind = info.menuItemId === 'aios-selection' ? 'selection' : 'page';
     let title = tab.title ?? '';
@@ -41,7 +47,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     let text = info.selectionText ?? '';
     if (kind === 'page') {
       try {
-        const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: extractPage, args: [MAX_CONTEXT_CHARS] });
+        const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: extractPage, args: [MAX_CONTEXT_CHARS, true] });
         const page = res?.result;
         if (page) ({ title, url } = page), (text = page.selection || page.text);
       } catch {

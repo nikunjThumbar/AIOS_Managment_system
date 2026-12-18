@@ -7,6 +7,8 @@ export interface Settings {
   token: string;
   /** Show a desktop notification when an agent asks for approval. */
   notify: boolean;
+  /** Read the current tab by itself when a message is about it (default on). */
+  autoRead?: boolean;
 }
 
 export async function getSettings(): Promise<Settings | null> {

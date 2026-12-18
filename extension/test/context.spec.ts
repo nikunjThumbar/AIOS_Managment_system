@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMessage, hostOf, MAX_CONTEXT_CHARS, MAX_CONTEXTS, MAX_MESSAGE_CHARS, MAX_QUESTION_CHARS, parseMessage } from '../src/context.js';
+import { buildMessage, hostOf, looksLikePageQuestion, MAX_CONTEXT_CHARS, MAX_CONTEXTS, MAX_MESSAGE_CHARS, MAX_QUESTION_CHARS, parseMessage } from '../src/context.js';
 
 const page = { kind: 'page' as const, title: 'Pricing "2026"', url: 'https://example.com/pricing?x=1', text: 'Plan A costs 10 USD.' };
 
@@ -54,5 +54,39 @@ describe('page context in messages', () => {
   it('names the site without the path', () => {
     expect(hostOf('https://www.example.com/a/b?c')).toBe('www.example.com');
     expect(hostOf('not a url')).toBe('not a url');
+  });
+});
+
+describe('looksLikePageQuestion', () => {
+  it.each([
+    'summarize this article',
+    'Summarise this',
+    'check the current tab and summarize the article',
+    'check this current tab and summarise the article',
+    'What does this page say about pricing?',
+    'give me the key points of this website',
+    'Explain this page in simple words',
+    'translate this',
+    'read the open tab and list the numbers',
+    'tl;dr of this post',
+    'Who is mentioned in the article?',
+    'extract the dates from the page',
+    'analyze it',
+    'what is on the active tab?',
+  ])('reads the tab for: %s', (message) => {
+    expect(looksLikePageQuestion(message)).toBe(true);
+  });
+
+  it.each([
+    'Write a short checklist for onboarding a new colleague',
+    'Draft an email to the client about the delay',
+    'What is the capital of France?',
+    'Create a logo for a coffee shop',
+    'Explain how photosynthesis works',
+    'Write a short article about cats',
+    'How do I open a new tab in Chrome?',
+    '',
+  ])('does not read the tab for: %s', (message) => {
+    expect(looksLikePageQuestion(message)).toBe(false);
   });
 });

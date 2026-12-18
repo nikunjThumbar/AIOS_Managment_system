@@ -2,7 +2,7 @@
 
 Use your company's AIOS agents from any web page.
 
-- **Chat** with any agent in Chrome's side panel. Share the page you are reading (or just the selected text, or a screenshot) with one click.
+- **Chat** with any agent in Chrome's side panel. The panel stays open as you switch tabs. Just say what you want: *"check this tab and summarize the article"* and the extension reads the current tab for you (scrolling through it so the whole article loads), then answers in the chat. You can also share the page, the selected text or a screenshot with one click.
 - **Right-click** selected text or a page and choose *Ask AIOS…*.
 - **Tasks**: describe the work; AIOS picks the right agent or team and shows the result.
 - **Approvals**: a red number on the toolbar icon shows how many agent actions (emails, data changes) wait for you. Review them and approve or reject from the panel; you get a desktop notification when a new one arrives.
@@ -11,7 +11,7 @@ It needs Chrome 116 or newer (or Edge, Brave and other Chromium browsers).
 
 ## Install (for colleagues)
 
-1. Download `releases/aios-extension-v0.1.1.zip` and unzip it to a folder you will keep (for example `C:\AIOS-extension`). Chrome reads the extension from that folder, so do not delete it.
+1. Download `releases/aios-extension-v0.1.2.zip` and unzip it to a folder you will keep (for example `C:\AIOS-extension`). Chrome reads the extension from that folder, so do not delete it.
 2. In Chrome open `chrome://extensions`, switch on **Developer mode** (top right), press **Load unpacked** and choose the unzipped folder.
 3. Pin the extension (puzzle icon, then the pin) so the **A** icon is always visible.
 4. The settings page opens by itself. In **AIOS → Settings → Browser extension** create a token, copy it, and paste it with your AIOS address into the extension.
@@ -23,12 +23,18 @@ To update: unzip the new version over the same folder and press the reload arrow
 | You want to | Do this |
 |---|---|
 | Open the panel | Click the **A** icon, or press **Ctrl+Shift+Y** (Cmd+Shift+Y on Mac) |
-| Ask about the page you are reading | In the panel press **＋ Page**, pick a quick prompt or write a question, press Enter |
+| Ask about the page you are reading | Type e.g. *"summarize this article"* or *"check the current tab and list the key points"* and press **Enter**. The tab is read automatically |
+| Add a page without asking yet | **＋ Page** (up to 4 pages or selections at once, then ask "compare these") |
+| Send a message | **Enter** (Shift+Enter for a new line), or the paper-plane button |
 | Ask about a few sentences | Select them, then **＋ Selection**, or right-click → **Ask AIOS about "…"** |
 | Show a screenshot to Image Studio | Choose *Image Studio*, press **＋ Screenshot** |
 | Approve an agent's email | **Approvals** tab → **Approve** → **Confirm approve** (two clicks on purpose) |
 
 If the extension says Chrome has not allowed it to read a page yet, click the **A** icon (or press Ctrl+Shift+Y) while on that page, or use the right-click menu. Chrome only lets an extension read a page after you invoke it there.
+
+To skip that click on every new tab, open the extension's settings and switch on **Let it read any tab without clicking the AIOS icon each time**. Chrome then shows its own warning ("read and change all your data on all websites") and you decide. AIOS still reads a page only when you ask it to. The switch **Read the current tab by itself when my message is about it** (on by default) controls the automatic reading described above.
+
+While reading, the page is scrolled down a screen at a time (about 6 seconds at most) so text that loads as you scroll is included, and then put back where you were. The extension prefers the article itself over menus, ads and footers.
 
 ## Privacy and safety
 

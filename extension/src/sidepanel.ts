@@ -1,6 +1,6 @@
 import { AiosError, createClient } from './api.js';
-import { buildMessage, hostOf, MAX_CONTEXTS, MAX_QUESTION_CHARS, parseMessage, type PageContext } from './context.js';
-import { clear, h, timeAgo } from './dom.js';
+import { buildMessage, hostOf, looksLikePageQuestion, MAX_CONTEXTS, MAX_QUESTION_CHARS, parseMessage, type PageContext } from './context.js';
+import { clear, h, sendIcon, timeAgo } from './dom.js';
 import { extractPage, type PageText } from './inject.js';
 import { MAX_CONTEXT_CHARS } from './context.js';
 import { renderMarkdown } from './markdown.js';
@@ -142,7 +142,7 @@ async function chatView(view: HTMLElement) {
   const quick = h('div', { class: 'quick' });
   const status = h('div', { class: 'small muted', style: 'min-height:16px' });
   const input = h('textarea', { maxlength: MAX_QUESTION_CHARS, placeholder: canRun() ? 'Ask your agent… (Enter to send, Shift+Enter for a new line)' : 'Your role cannot run agents', 'aria-label': 'Message', disabled: !canRun() });
-  const send = h('button', { class: 'btn', type: 'button' }, 'Send');
+  const send = h('button', { class: 'btn icon', type: 'button', title: 'Send (Enter)', 'aria-label': 'Send message' }, sendIcon());
   const picker = h('select', { 'aria-label': 'Agent' }, ...usable.map((a) => h('option', { value: a.id, ...(a.id === agentId && { selected: true }) }, `${a.name}${a.status === 'DRAFT' ? ' (draft)' : ''}`)));
 
   const hint = () => usable.find((a) => a.id === agentId)?.role ?? '';
@@ -210,12 +210,13 @@ async function chatView(view: HTMLElement) {
     }
   }
 
-  async function addPage(kind: 'page' | 'selection') {
-    status.textContent = '';
+  /** Adds the current tab's text (scrolling through the page first) or just the selected text. Returns false if it could not. */
+  async function addPage(kind: 'page' | 'selection'): Promise<boolean> {
+    status.textContent = kind === 'page' ? 'Reading and scrolling the page…' : '';
     try {
       const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (!active?.id) throw new Error('No page is open.');
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: active.id }, func: extractPage, args: [MAX_CONTEXT_CHARS] });
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: active.id }, func: extractPage, args: [MAX_CONTEXT_CHARS, kind === 'page'] });
       const page = res?.result as PageText | undefined;
       if (!page) throw new Error('Could not read the page.');
       const text = kind === 'selection' ? page.selection : page.text;
@@ -224,14 +225,16 @@ async function chatView(view: HTMLElement) {
       if (others.length >= MAX_CONTEXTS) throw new Error(`You can share up to ${MAX_CONTEXTS} pages or selections at once. Remove one with × first.`);
       contexts = [...others, { kind, title: page.title, url: page.url, text }];
       renderChips();
-      if (kind === 'page' && page.truncated) status.textContent = 'The page is long: the first part was added.';
+      status.textContent = kind === 'page' && page.truncated ? 'The page is long: the first part was added.' : '';
       input.focus();
+      return true;
     } catch (e) {
       const msg = errorText(e);
       // Chrome only lets the extension read a page after you invoke it on that page.
       status.textContent = /Cannot access|permission|activeTab|extensions gallery|chrome:/i.test(msg)
         ? 'Chrome has not allowed AIOS to read this page yet. Click the AIOS icon (or press Ctrl+Shift+Y) while on that page, or right-click it and choose “Ask AIOS about this page”.'
         : msg;
+      return false;
     }
   }
 
@@ -251,6 +254,15 @@ async function chatView(view: HTMLElement) {
     if (!question && !contexts.length && !screenshot) return;
     busy = true;
     send.disabled = true;
+    // "Summarize this article" / "check the current tab": read the tab for them, so the ＋ Page button is not needed.
+    if (!contexts.length && !screenshot && settings.autoRead !== false && looksLikePageQuestion(question)) {
+      const read = await addPage('page');
+      if (!read) {
+        busy = false;
+        send.disabled = false; // the reason is shown under the message box; the message is kept
+        return;
+      }
+    }
     abort = new AbortController();
     const message = buildMessage(question || (screenshot ? 'Look at this screenshot.' : 'Summarize this.'), contexts);
     const shotNow = screenshot;
@@ -344,9 +356,9 @@ async function chatView(view: HTMLElement) {
 
 async function tasksView(view: HTMLElement) {
   const list = h('div', { class: 'stack' });
-  const text = h('textarea', { placeholder: 'Describe the work. AIOS picks the right agent or team.', 'aria-label': 'Task', disabled: !canRun() });
+  const text = h('textarea', { placeholder: 'Describe the work. AIOS picks the right agent or team. (Enter to send, Shift+Enter for a new line)', 'aria-label': 'Task', disabled: !canRun() });
   const status = h('div', { class: 'small' });
-  const send = h('button', { class: 'btn', disabled: !canRun() }, 'Send task');
+  const send = h('button', { class: 'btn icon', title: 'Send task (Enter)', 'aria-label': 'Send task', disabled: !canRun() }, sendIcon());
   const open = new Set<string>();
   /** True while any task is still working, so the list keeps refreshing by itself. */
   let running = false;
@@ -391,6 +403,14 @@ async function tasksView(view: HTMLElement) {
       status.replaceChildren(notice('error', errorText(e)));
     } finally {
       send.disabled = !canRun();
+    }
+  });
+
+  // Enter sends, Shift+Enter makes a new line (also not while an input method is composing).
+  text.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      if (!send.disabled) send.click();
     }
   });
 

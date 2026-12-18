@@ -29,6 +29,7 @@ h1 { font-size: 18px; } h2 { font-size: 15px; } h3 { font-size: 14px; } h4, h5, 
 .btn.ghost:hover:not(:disabled) { background: var(--code); color: var(--text); }
 .btn.danger { background: var(--bad-bg); color: var(--bad); }
 .btn.ok { background: var(--ok-bg); color: var(--ok); }
+.btn.icon { width: 36px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .btn.small { padding: 3px 8px; font-size: 12px; }
 .input, select, textarea { width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 7px 9px; }
 textarea { resize: vertical; min-height: 38px; }
