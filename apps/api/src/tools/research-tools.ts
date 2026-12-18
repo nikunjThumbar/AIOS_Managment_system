@@ -299,7 +299,7 @@ export interface ResearchTrace {
   images?: { data: Uint8Array; mediaType: string }[];
 }
 
-export function buildResearchTools(names: string[], trace: ResearchTrace) {
+export function buildResearchTools(names: string[], trace: ResearchTrace, opts: { pollinationsKey?: string } = {}) {
   const tools: ToolSet = {};
   const wrap = async <T>(name: ToolName, input: string, fn: () => Promise<T>, detail: (r: T) => string) => {
     try {
@@ -366,7 +366,7 @@ export function buildResearchTools(names: string[], trace: ResearchTrace) {
         wrap('create_image', prompt, async () => {
           trace.images ??= [];
           if (trace.images.length >= MAX_CREATED_IMAGES) throw new Error(`Limit of ${MAX_CREATED_IMAGES} images per reply reached`);
-          const img = await createImage(prompt, { width, height });
+          const img = await createImage(prompt, { width, height, apiKey: opts.pollinationsKey });
           trace.images.push({ data: img.data, mediaType: img.mediaType });
           return { created: true, image: trace.images.length };
         }, (r) => `image ${r.image} created`),

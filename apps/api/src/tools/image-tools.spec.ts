@@ -18,13 +18,21 @@ describe('pollinationsUrls', () => {
 describe('createImage', () => {
   it('sends a configured key only to the current endpoint', async () => {
     vi.stubEnv('POLLINATIONS_API_KEY', 'test-key');
-    vi.stubEnv('POLLINATIONS_MODEL', 'flux');
+    vi.stubEnv('POLLINATIONS_MODEL', '');
     const fetchFn = vi.fn().mockResolvedValue(new Response('busy', { status: 503 }));
     await expect(createImage('a red apple', {}, fetchFn)).rejects.toThrow();
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(fetchFn.mock.calls[0][0]).toContain('gen.pollinations.ai');
     expect(fetchFn.mock.calls[0][0]).toContain('model=flux');
     expect(fetchFn.mock.calls[0][1].headers.Authorization).toBe('Bearer test-key');
+    vi.unstubAllEnvs();
+  });
+
+  it('prefers the key saved on the Models page', async () => {
+    vi.stubEnv('POLLINATIONS_API_KEY', '');
+    const fetchFn = vi.fn().mockResolvedValue(ok(PNG));
+    await createImage('a red apple', { apiKey: 'saved-key' }, fetchFn);
+    expect(fetchFn.mock.calls[0][1].headers.Authorization).toBe('Bearer saved-key');
     vi.unstubAllEnvs();
   });
 

@@ -4,8 +4,9 @@ import { MAX_IMAGE_BYTES, sniffImageType } from '../attachments/attachments.js';
  * Image creation through Pollinations.ai. The prompt is sent to Pollinations, an outside service,
  * so only agents given the create_image tool use it.
  * Without a key it is free but limited (about 1 image every 45 seconds, 768px, watermark).
- * A free account key (POLLINATIONS_API_KEY in .env, from enter.pollinations.ai) lifts the limits;
- * POLLINATIONS_MODEL (for example flux) then picks the model.
+ * A free account key (enter.pollinations.ai) lifts the limits. It comes from a Pollinations provider on
+ * the Models page (stored encrypted), or from POLLINATIONS_API_KEY in .env. With a key the model is
+ * POLLINATIONS_MODEL, or flux by default.
  */
 
 const ENDPOINTS = [
@@ -19,6 +20,8 @@ export interface CreateImageOptions {
   width?: number;
   height?: number;
   seed?: number;
+  /** Pollinations key; defaults to POLLINATIONS_API_KEY. */
+  apiKey?: string;
 }
 
 export interface CreatedImage {
@@ -32,7 +35,10 @@ export interface CreatedImage {
 
 const clampSize = (n: number | undefined) => Math.min(1536, Math.max(256, Math.round((n ?? 1024) / 64) * 64));
 
-export function pollinationsUrls(prompt: string, opts: CreateImageOptions = {}, key = process.env.POLLINATIONS_API_KEY) {
+const keyOf = (opts: CreateImageOptions) => opts.apiKey || process.env.POLLINATIONS_API_KEY || undefined;
+
+export function pollinationsUrls(prompt: string, opts: CreateImageOptions = {}) {
+  const key = keyOf(opts);
   const params = new URLSearchParams({
     width: String(clampSize(opts.width)),
     height: String(clampSize(opts.height)),
@@ -42,7 +48,7 @@ export function pollinationsUrls(prompt: string, opts: CreateImageOptions = {}, 
     private: 'true',
   });
   // Choosing a model needs a key on the current endpoint.
-  if (key && process.env.POLLINATIONS_MODEL) params.set('model', process.env.POLLINATIONS_MODEL);
+  if (key) params.set('model', process.env.POLLINATIONS_MODEL || 'flux');
   const p = encodeURIComponent(prompt.trim().slice(0, MAX_PROMPT_CHARS));
   // With a key only the current endpoint is used: the key is not sent to the older one.
   return (key ? ENDPOINTS.slice(0, 1) : ENDPOINTS).map((e) => `${e(p)}?${params}`);
@@ -52,15 +58,16 @@ export function pollinationsUrls(prompt: string, opts: CreateImageOptions = {}, 
 export async function createImage(prompt: string, opts: CreateImageOptions = {}, fetchFn: typeof fetch = fetch): Promise<CreatedImage> {
   if (prompt.trim().length < 3) throw new Error('Describe the image in a few words');
   const seed = opts.seed ?? Math.floor(Math.random() * 1_000_000_000);
-  const key = process.env.POLLINATIONS_API_KEY;
+  const key = keyOf(opts);
   const errors: string[] = [];
   let limited = false;
-  for (const url of pollinationsUrls(prompt, { ...opts, seed }, key)) {
+  for (const url of pollinationsUrls(prompt, { ...opts, seed })) {
     try {
       const res = await fetchFn(url, {
         signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: { Accept: 'image/*', ...(key && { Authorization: `Bearer ${key}` }) },
       });
+      if (res.status === 401 && key) throw new Error('the Pollinations key was refused; check it on the Models page');
       if (res.status === 402 || res.status === 429) {
         limited = true;
         throw new Error(`HTTP ${res.status}`);
@@ -78,7 +85,7 @@ export async function createImage(prompt: string, opts: CreateImageOptions = {},
   if (limited)
     throw new Error(
       'Pollinations free limit reached (about 1 image every 45 seconds without a key). Wait a minute and try again, ' +
-        'or add a free Pollinations key as POLLINATIONS_API_KEY in apps/api/.env.',
+        'or add a free Pollinations key (Models page → add a Pollinations provider).',
     );
   throw new Error(`Image service failed (${errors.join('; ')})`);
 }

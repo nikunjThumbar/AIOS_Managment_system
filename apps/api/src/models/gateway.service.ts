@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { generateText, isStepCount, type ModelMessage } from 'ai';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { decrypt } from '../common/crypto.js';
 import { hasBuiltInSearch, languageModel, webSearchTools } from './provider-adapters.js';
 import { buildResearchTools, collectSources, groqBrowsedPages, type ResearchTrace } from '../tools/research-tools.js';
 
@@ -108,6 +109,8 @@ export class GatewayService {
     if (req.webSearch && primary.id === req.aiModelId && !hasBuiltInSearch(primary.provider, primary.modelId) && !req.fallbackModelIds?.length)
       throw new BadRequestException('Built-in web search needs a Gemini model or a Groq GPT-OSS model. Pick one on the agent, or turn it off.');
 
+    const pollinationsKey = req.tools?.includes('create_image') ? await this.pollinationsKey(req.organizationId) : undefined;
+
     const failures: string[] = [];
     for (const [i, model] of chain.entries()) {
       // Built-in search only on the main model; when it is used, AIOS tools are left out
@@ -120,7 +123,7 @@ export class GatewayService {
       try {
         // 'minimal' thinking exists only on some Flash models; backups get 'low', which every thinking model accepts.
         const reasoning = i > 0 && req.reasoning === 'minimal' ? 'low' : req.reasoning;
-        attempt = await this.runOnce(model, req, { builtIn, tools, quickFail: i < chain.length - 1, reasoning });
+        attempt = await this.runOnce(model, req, { builtIn, tools, quickFail: i < chain.length - 1, reasoning, pollinationsKey });
       } catch (e) {
         error = shortError(e);
       }
@@ -166,7 +169,25 @@ export class GatewayService {
     );
   }
 
-  private async runOnce(model: ModelWithProvider, req: GenerateRequest, opts: { builtIn: boolean; tools: string[]; quickFail: boolean; reasoning?: string | null }): Promise<Attempt> {
+  /** Key of an enabled Pollinations provider on the Models page, used by the create_image tool. */
+  private async pollinationsKey(organizationId: string) {
+    const p = await this.db.provider.findFirst({
+      where: { organizationId, enabled: true, baseUrl: { contains: 'pollinations.ai' }, apiKeyEnc: { not: null } },
+    });
+    if (!p?.apiKeyEnc) return undefined;
+    try {
+      return decrypt(p.apiKeyEnc).trim();
+    } catch {
+      this.log.warn('Could not decrypt the Pollinations key');
+      return undefined;
+    }
+  }
+
+  private async runOnce(
+    model: ModelWithProvider,
+    req: GenerateRequest,
+    opts: { builtIn: boolean; tools: string[]; quickFail: boolean; reasoning?: string | null; pollinationsKey?: string },
+  ): Promise<Attempt> {
     const trace: ResearchTrace = { steps: [], sources: new Map(), searchResults: new Map() };
 
     if (model.provider.type === 'mock') {
@@ -197,7 +218,7 @@ export class GatewayService {
       // Built-in search reports visited pages only in the raw provider response, which the SDK drops unless asked.
       ...(opts.builtIn && { include: { responseBody: true } }),
       ...(useTools && {
-        tools: { ...(opts.builtIn && webSearchTools(model.provider, model.modelId)), ...buildResearchTools(opts.tools, trace) },
+        tools: { ...(opts.builtIn && webSearchTools(model.provider, model.modelId)), ...buildResearchTools(opts.tools, trace, { pollinationsKey: opts.pollinationsKey }) },
         stopWhen: isStepCount(MAX_TOOL_STEPS),
         onStepEnd: ({ toolCalls }: { toolCalls: { toolName: string }[] }) =>
           this.log.log(`${model.modelId} step done at ${((Date.now() - started) / 1000).toFixed(1)}s; tools: ${toolCalls.map((c) => c.toolName).join(', ') || 'none (final answer)'}`),
