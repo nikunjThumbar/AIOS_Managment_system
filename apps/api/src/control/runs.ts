@@ -98,6 +98,10 @@ export class RunRegistry {
     );
   }
 
+  stopUser(organizationId: string, userId: string, reason: string) {
+    return this.abort([...this.runs.values()].filter((r) => r.organizationId === organizationId && r.userId === userId), reason);
+  }
+
   stopAll(organizationId: string, reason = 'All agents stopped (kill switch)') {
     return this.abort(
       [...this.runs.values()].filter(

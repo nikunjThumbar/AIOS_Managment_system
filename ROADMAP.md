@@ -221,6 +221,20 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 
 **Done when:** an agent tries to send an email, the request waits, a human approves it in the inbox, and AIOS carries it out. Pressing Stop All halts every agent. ✅ Both verified live (email delivery needs `SMTP_URL`; verified with a faked mail transport).
 
+### Sharing with a team & Chrome extension ✅ done (2026-12-18)
+- [x] Registration closes after the first workspace (`ALLOW_REGISTRATION=true` to reopen); administrators add colleagues
+- [x] Sign-in protection: 8 wrong passwords lock an account for 15 minutes (recorded in the audit log); same message for unknown accounts
+- [x] Change my password; administrators can reset a colleague's password or remove them (access ends at once, their runs stop); cross-workspace takeover refused
+- [x] Production run (`npm start`), API listens on this computer only, secure cookie detected behind HTTPS, security headers, refuses to start with a weak `JWT_SECRET`
+- [x] `npm run backup` (database, images, settings), `npm run doctor` (readiness check), `npm run clean:tests`
+- [x] Integration tests run on their own database (`test.db`) and storage, never on the real data; 131 test workspaces cleaned out of the real database
+- [x] Deployment guide for office and home access (`docs/DEPLOY.md`)
+- [x] Personal access tokens (Settings → Browser extension): hashed, shown once, revocable, expiring, limited to what an extension needs, disconnected by password change/reset/removal
+- [x] **Chrome extension**: side-panel chat with any agent, share page / selection / screenshot, right-click "Ask AIOS", tasks, approvals with badge + notifications, safe reply rendering, Web Store listing text
+- [ ] Chrome Web Store publication (needs the owner's developer account), Edge/Firefox packages
+- [ ] Multi-user sign-in options (single sign-on), per-user budgets (Phase 5)
+- [ ] PostgreSQL for larger teams
+
 ### Phase 3 — Workflows ✅ core done (2026-12-17) · *module 2*
 - [x] Workflows: ordered steps, each an agent with its own job; every step gets the task plus the team's work so far (trimmed for token limits); the last step delivers the result
 - [x] Workflow builder (add, reorder, remove steps) and 5 starter workflows: Build a feature, Research report, Shopify fix, Secure Laravel feature, Database change

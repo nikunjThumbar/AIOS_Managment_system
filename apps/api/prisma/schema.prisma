@@ -17,8 +17,11 @@ model User {
   email        String       @unique
   name         String
   passwordHash String
+  /// Sessions started before this moment stop working (set when the password changes or is reset).
+  passwordChangedAt DateTime?
   createdAt    DateTime     @default(now())
   memberships  Membership[]
+  apiTokens    ApiToken[]
 }
 
 model Organization {
@@ -31,6 +34,7 @@ model Organization {
   haltedById  String?
   approvals   Approval[]
   dataSources DataSource[]
+  apiTokens   ApiToken[]
   memberships Membership[]
   auditLogs   AuditLog[]
   providers   Provider[]
@@ -366,4 +370,23 @@ model DataSource {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, name])
+}
+
+/// A personal access token (for the browser extension). Only its hash is stored; the token is shown once when created.
+model ApiToken {
+  id             String       @id @default(cuid())
+  userId         String
+  organizationId String
+  name           String
+  tokenHash      String       @unique
+  prefix         String // first characters, so a person can recognise which token is which
+  scope          String       @default("extension")
+  createdAt      DateTime     @default(now())
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
 }

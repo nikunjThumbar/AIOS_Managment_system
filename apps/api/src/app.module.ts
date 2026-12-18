@@ -5,6 +5,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PrismaModule } from './prisma/prisma.service.js';
 import { AuditModule } from './audit/audit.js';
 import { AuthController } from './auth/auth.controller.js';
+import { TokensController } from './auth/tokens.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { OrgsController } from './orgs/orgs.controller.js';
 import { Public } from './common/auth.decorators.js';
@@ -58,6 +59,7 @@ class HealthController {
   controllers: [
     HealthController,
     AuthController,
+    TokensController,
     OrgsController,
     ModelsController,
     AgentsController,

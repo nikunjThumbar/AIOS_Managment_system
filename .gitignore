@@ -6,6 +6,8 @@ coverage/
 .env
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 apps/api/src/generated/
 next-env.d.ts
 .claude/settings.local.json
@@ -14,3 +16,8 @@ apps/api/.windsurf/
 apps/api/.claude/
 apps/api/skills-lock.json
 apps/api/storage/
+backups/
+apps/api/test-storage/
+extension/dist/
+extension/node_modules/
+apps/web/public/__ext/
