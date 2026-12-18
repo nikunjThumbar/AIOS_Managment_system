@@ -1,0 +1,23 @@
+{
+  "name": "aios-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AIOS Assistant: use your company's AIOS agents from any page in Chrome.",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "zip": "node build.mjs --zip",
+    "icons": "node scripts/make-icons.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "jsdom": "^29.1.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
