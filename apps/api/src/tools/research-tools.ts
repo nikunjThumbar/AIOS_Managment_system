@@ -62,7 +62,7 @@ async function assertPublicUrl(raw: string) {
 }
 
 /** Fetch with redirects checked hop by hop, a timeout, and a size cap. */
-async function safeFetch(raw: string, init: RequestInit = {}) {
+export async function safeFetch(raw: string, init: RequestInit = {}) {
   let current = raw;
   for (let hop = 0; hop < 4; hop++) {
     const url = await assertPublicUrl(current);
@@ -81,7 +81,7 @@ async function safeFetch(raw: string, init: RequestInit = {}) {
   throw new Error('Too many redirects');
 }
 
-async function readCapped(res: Response) {
+export async function readCapped(res: Response) {
   const reader = res.body?.getReader();
   if (!reader) return '';
   const chunks: Uint8Array[] = [];
@@ -279,7 +279,7 @@ export async function wikipedia(query: string) {
 
 /** A short record of each tool call, shown under the reply as "research steps". */
 export interface ResearchStep {
-  tool: ToolName;
+  tool: string;
   input: string;
   ok: boolean;
   detail?: string;

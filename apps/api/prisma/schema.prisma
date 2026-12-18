@@ -26,6 +26,10 @@ model Organization {
   name        String
   slug        String       @unique
   createdAt   DateTime     @default(now())
+  /// Kill switch: while set, no agent may start a run.
+  haltedAt    DateTime?
+  haltedById  String?
+  approvals   Approval[]
   memberships Membership[]
   auditLogs   AuditLog[]
   providers   Provider[]
@@ -141,6 +145,9 @@ model AgentVersion {
   reasoning       String? // low | medium | high; null = model default (applied to Gemini thinking models)
   tools           Json? // AIOS tools the agent may call, e.g. ["web_search","read_page","wikipedia"]
   fallbackModelIds Json? // backup AiModel ids, tried in order when the main model fails
+  maxCostUsd      Float? // policy: stop a run once it has cost this much
+  maxSteps        Int? // policy: most model/tool round trips in one run
+  maxRuntimeSec   Int? // policy: stop a run after this many seconds
   changeNote      String?
   createdById     String
   createdAt       DateTime    @default(now())
@@ -309,4 +316,28 @@ model Attachment {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, createdAt])
+}
+
+/// A risky action an agent asked for. It runs only after a person approves it in the Control Center.
+model Approval {
+  id             String       @id @default(cuid())
+  organizationId String
+  agentId        String
+  agentName      String
+  userId         String? // who started the run that asked
+  source         String
+  tool           String
+  risk           String // medium | high
+  summary        String
+  input          Json
+  status         String       @default("PENDING") // PENDING | RUNNING (approved, being carried out) | REJECTED | DONE | FAILED
+  result         Json?
+  error          String?
+  note           String?
+  decidedById    String?
+  decidedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status, createdAt])
 }

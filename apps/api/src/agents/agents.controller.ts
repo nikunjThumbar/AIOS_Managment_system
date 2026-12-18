@@ -4,7 +4,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.js';
 import { AgentRunnerService } from './agent-runner.service.js';
 import { SPECIALISTS } from './specialists.js';
-import { TOOL_NAMES } from '../tools/research-tools.js';
+import { ALL_TOOL_NAMES } from '../tools/action-tools.js';
+import { RunRegistry } from '../control/runs.js';
 import { hasBuiltInSearch } from '../models/provider-adapters.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
 
@@ -26,9 +27,13 @@ class VersionConfigDto {
   @IsOptional() @IsInt() @Min(1) maxOutputTokens?: number;
   @IsOptional() @IsBoolean() webSearch?: boolean;
   @IsOptional() @IsIn(['minimal', 'low', 'medium', 'high']) reasoning?: 'minimal' | 'low' | 'medium' | 'high';
-  @IsOptional() @IsArray() @IsIn(TOOL_NAMES, { each: true }) tools?: string[];
+  @IsOptional() @IsArray() @IsIn(ALL_TOOL_NAMES, { each: true }) tools?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) fallbackModelIds?: string[];
   @IsOptional() @IsString() changeNote?: string;
+  // Policy limits; null = no limit.
+  @IsOptional() @IsNumber() @Min(0.0001) maxCostUsd?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(8) maxSteps?: number | null;
+  @IsOptional() @IsInt() @Min(5) @Max(600) maxRuntimeSec?: number | null;
 }
 
 class CreateAgentDto extends VersionConfigDto {
@@ -66,6 +71,7 @@ export class AgentsController {
     private readonly db: PrismaService,
     private readonly audit: AuditService,
     private readonly runner: AgentRunnerService,
+    private readonly runs: RunRegistry,
   ) {}
 
   private async agent(auth: AuthContext, id: string) {
@@ -214,6 +220,8 @@ export class AgentsController {
     if (!TRANSITIONS[a.status as AgentStatus].includes(dto.status))
       throw new ConflictException(`Cannot move an agent from ${a.status} to ${dto.status}`);
     const updated = await this.db.agent.update({ where: { id }, data: { status: dto.status } });
+    // Pausing or retiring also stops whatever the agent is doing right now.
+    if (dto.status === 'PAUSED' || dto.status === 'RETIRED') this.runs.stopAgent(auth.organizationId, id, `Agent ${dto.status.toLowerCase()} by a person`);
     await this.log(auth, 'agent.status_changed', id, { from: a.status, to: dto.status });
     return updated;
   }

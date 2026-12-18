@@ -1,11 +1,14 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { AGENT_TOOLS, type AiModel } from "@/lib/types";
+import { AGENT_TOOLS, RISK_STYLE, type AiModel } from "@/lib/types";
 
 export interface AgentConfig {
   instructions: string; aiModelId: string; temperature?: number; maxOutputTokens?: number; webSearch?: boolean; reasoning?: string; tools?: string[]; fallbackModelIds?: string[];
+  maxCostUsd?: number; maxSteps?: number; maxRuntimeSec?: number;
 }
+
+const NUMBER_FIELDS = ["temperature", "maxOutputTokens", "maxCostUsd", "maxSteps", "maxRuntimeSec"];
 
 /** Shared fields for creating an agent and for saving a new version. */
 export function AgentConfigFields({ models, defaults }: { models: AiModel[]; defaults?: Partial<AgentConfig> }) {
@@ -59,7 +62,8 @@ export function AgentConfigFields({ models, defaults }: { models: AiModel[]; def
           <label key={t.name} className="flex items-start gap-2 text-sm">
             <input type="checkbox" name="tools" value={t.name} defaultChecked={defaults?.tools?.includes(t.name)} className="mt-0.5" />
             <span>
-              <span className="font-medium">{t.label}</span>
+              <span className="font-medium">{t.label}</span>{" "}
+              <span className={`badge ${RISK_STYLE[t.risk]}`}>{t.risk} risk</span>
               <span className="block text-xs text-zinc-500">{t.hint}</span>
             </span>
           </label>
@@ -72,6 +76,24 @@ export function AgentConfigFields({ models, defaults }: { models: AiModel[]; def
           </span>
         </label>
         <p className="text-xs text-zinc-500">The model must support tool calling (Gemini, OpenAI, Claude and most custom APIs do).</p>
+      </fieldset>
+      <fieldset>
+        <legend className="label">Limits (leave blank for no limit)</legend>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className="label" htmlFor="maxCostUsd">Max cost per run ($)</label>
+            <input className="input" id="maxCostUsd" name="maxCostUsd" type="number" min={0.0001} step="any" defaultValue={defaults?.maxCostUsd ?? ""} placeholder="No limit" />
+          </div>
+          <div>
+            <label className="label" htmlFor="maxSteps">Max tool steps (1–8)</label>
+            <input className="input" id="maxSteps" name="maxSteps" type="number" min={1} max={8} defaultValue={defaults?.maxSteps ?? ""} placeholder="8" />
+          </div>
+          <div>
+            <label className="label" htmlFor="maxRuntimeSec">Max run time (seconds)</label>
+            <input className="input" id="maxRuntimeSec" name="maxRuntimeSec" type="number" min={5} max={600} defaultValue={defaults?.maxRuntimeSec ?? ""} placeholder="No limit" />
+          </div>
+        </div>
+        <p className="mt-1 text-xs text-zinc-500">A run that reaches a limit is stopped and shows why.</p>
       </fieldset>
     </>
   );
@@ -89,7 +111,7 @@ export function readConfig(e: FormEvent<HTMLFormElement>) {
     out.fallbackModelIds = [...new Set(form.getAll("fallbackModelIds").map(String).filter(Boolean))];
   for (const [k, v] of form) {
     if (v === "" || k === "webSearch" || k === "tools" || k === "fallbackModelIds") continue;
-    out[k] = k === "temperature" || k === "maxOutputTokens" ? Number(v) : String(v);
+    out[k] = NUMBER_FIELDS.includes(k) ? Number(v) : String(v);
   }
   return out;
 }

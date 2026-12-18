@@ -14,7 +14,8 @@ export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "RETIRED";
 
 export interface AgentVersion {
   id: string; version: number; instructions: string; aiModelId: string; temperature: number | null;
-  maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; tools: string[] | null; fallbackModelIds: string[] | null; changeNote: string | null; createdAt: string; aiModel: { id: string; displayName: string };
+  maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; tools: string[] | null; fallbackModelIds: string[] | null; changeNote: string | null;
+  maxCostUsd: number | null; maxSteps: number | null; maxRuntimeSec: number | null; createdAt: string; aiModel: { id: string; displayName: string };
 }
 
 export interface Agent {
@@ -63,12 +64,34 @@ export interface CallMeta {
 
 export interface ResearchStep { tool: string; input: string; ok: boolean; detail?: string }
 
-export const AGENT_TOOLS = [
-  { name: "web_search", label: "Web search", hint: "Find current pages and news (free: Bing News + Wikipedia; better with a Tavily or Brave key)" },
-  { name: "read_page", label: "Read web pages", hint: "Open a page and read its text to check facts" },
-  { name: "wikipedia", label: "Wikipedia", hint: "Background facts, definitions and history" },
-  { name: "create_image", label: "Create images", hint: "Draw pictures with the free Pollinations.ai service (prompts are sent to it; no key needed)" },
+export type Risk = "low" | "medium" | "high";
+
+export const AGENT_TOOLS: { name: string; label: string; hint: string; risk: Risk }[] = [
+  { name: "web_search", label: "Web search", risk: "low", hint: "Find current pages and news (free: Bing News + Wikipedia; better with a Tavily or Brave key)" },
+  { name: "read_page", label: "Read web pages", risk: "low", hint: "Open a page and read its text to check facts" },
+  { name: "wikipedia", label: "Wikipedia", risk: "low", hint: "Background facts, definitions and history" },
+  { name: "create_image", label: "Create images", risk: "medium", hint: "Draw pictures with Pollinations.ai (prompts are sent to that service)" },
+  { name: "http_request", label: "Call web APIs", risk: "medium", hint: "GET runs at once; POST, PUT, PATCH and DELETE wait for approval in the Control Center" },
+  { name: "send_email", label: "Send email", risk: "high", hint: "Every email waits for approval (and can be edited) in the Control Center. Needs SMTP_URL in apps/api/.env" },
 ];
+
+export const RISK_STYLE: Record<Risk, string> = {
+  low: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  medium: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+  high: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
+};
+
+export interface Approval {
+  id: string; agentId: string; agentName: string; source: string; tool: string; risk: Risk; summary: string;
+  input: Record<string, unknown>; status: "PENDING" | "RUNNING" | "REJECTED" | "DONE" | "FAILED";
+  result: unknown; error: string | null; note: string | null; decidedAt: string | null; createdAt: string;
+}
+
+export interface LiveRun {
+  id: string; agentId: string; agentName: string; source: string; label: string; startedAt: number; activity: string; steps: number;
+}
+
+export interface ControlStatus { halted: boolean; haltedAt: string | null; pendingApprovals: number; runs: LiveRun[] }
 
 export interface ConversationSummary {
   id: string; title: string; updatedAt: string; agentId: string; agent: { name: string }; _count: { messages: number };

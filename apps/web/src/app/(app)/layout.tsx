@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Hand, LayoutDashboard, ListTodo, LogOut, Moon, Settings, Sun } from "lucide-react";
 import { api, ApiError, type Me } from "@/lib/api";
+import type { ControlStatus } from "@/lib/types";
 import { MODULES } from "@/lib/modules";
 import { SessionContext } from "@/components/session";
 
@@ -12,12 +13,23 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [me, setMe] = useState<Me | null>(null);
+  const [control, setControl] = useState<ControlStatus | null>(null);
 
   useEffect(() => {
     api<Me>("/auth/me")
       .then(setMe)
       .catch((e) => (e instanceof ApiError && e.status === 401 ? router.replace("/login") : console.error(e)));
   }, [router]);
+
+  // Kill-switch banner and the approvals count on the sidebar stay current on every page.
+  useEffect(() => {
+    if (!me) return;
+    const load = () => api<ControlStatus>("/control/status").then(setControl).catch(() => {});
+    load();
+    const t = setInterval(load, 10_000);
+    window.addEventListener("aios:control-changed", load);
+    return () => (clearInterval(t), window.removeEventListener("aios:control-changed", load));
+  }, [me, pathname]);
 
   function toggleTheme() {
     const dark = document.documentElement.classList.toggle("dark");
@@ -31,7 +43,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!me) return <div className="grid min-h-screen place-items-center text-sm text-zinc-500">Loading…</div>;
 
-  const navItem = (href: string, label: string, Icon: React.ElementType) => (
+  const navItem = (href: string, label: string, Icon: React.ElementType, count = 0) => (
     <Link
       key={href}
       href={href}
@@ -42,6 +54,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       }`}
     >
       <Icon size={17} /> {label}
+      {count > 0 && <span className="ml-auto rounded-full bg-red-600 px-1.5 text-xs font-medium text-white">{count}</span>}
     </Link>
   );
 
@@ -57,7 +70,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             {navItem("/dashboard", "Dashboard", LayoutDashboard)}
             {navItem("/tasks", "Tasks", ListTodo)}
             <p className="px-3 pt-4 pb-1 text-xs font-medium uppercase tracking-wide text-zinc-400">Modules</p>
-            {MODULES.map((m) => navItem(`/${m.slug}`, m.name, m.icon))}
+            {MODULES.map((m) => navItem(`/${m.slug}`, m.name, m.icon, m.slug === "control" ? control?.pendingApprovals : 0))}
           </nav>
           {navItem("/settings", "Settings", Settings)}
         </aside>
@@ -73,6 +86,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <button className="btn-ghost" onClick={logout}><LogOut size={16} /> Sign out</button>
             </div>
           </header>
+          {control?.halted && (
+            <div className="flex items-center justify-between gap-3 bg-red-600 px-6 py-2 text-sm text-white">
+              <span><strong>All agents are stopped.</strong> The kill switch is on: no agent can run until an admin resumes them.</span>
+              <Link href="/control" className="underline">Control Center</Link>
+            </div>
+          )}
           <main className="flex-1 p-6">{children}</main>
         </div>
       </div>

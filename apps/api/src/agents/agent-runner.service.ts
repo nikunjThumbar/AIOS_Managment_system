@@ -1,7 +1,17 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { GatewayService, type ChatImage, type GenerateRequest } from '../models/gateway.service.js';
+import {
+  GatewayService,
+  type ChatImage,
+  type GenerateRequest,
+} from '../models/gateway.service.js';
 import { AttachmentService } from '../attachments/attachments.js';
+import { RunRegistry, RunStopped } from '../control/runs.js';
+import { ApprovalService } from '../control/control.js';
 
 /** Most recent messages sent to the model as context. */
 const HISTORY_LIMIT = 40;
@@ -35,19 +45,40 @@ export class AgentRunnerService {
     private readonly db: PrismaService,
     private readonly gateway: GatewayService,
     private readonly files: AttachmentService,
+    private readonly runs: RunRegistry,
+    private readonly approvals: ApprovalService,
   ) {}
 
   async run(input: RunAgentInput) {
     const { organizationId, userId, agentId } = input;
-    const a = await this.db.agent.findFirst({ where: { id: agentId, organizationId } });
+    const a = await this.db.agent.findFirst({
+      where: { id: agentId, organizationId },
+    });
     if (!a) throw new NotFoundException('Agent not found');
-    if (a.status === 'PAUSED' || a.status === 'RETIRED') throw new ConflictException(`Agent is ${a.status.toLowerCase()}`);
-    const v = await this.db.agentVersion.findFirst({ where: { id: input.versionId ?? a.currentVersionId ?? '', agentId } });
+    if (a.status === 'PAUSED' || a.status === 'RETIRED')
+      throw new ConflictException(`Agent is ${a.status.toLowerCase()}`);
+    const org = await this.db.organization.findUnique({
+      where: { id: organizationId },
+      select: { haltedAt: true },
+    });
+    if (org?.haltedAt)
+      throw new ConflictException(
+        'All agents are stopped (kill switch). An admin can resume them in the Control Center.',
+      );
+    const v = await this.db.agentVersion.findFirst({
+      where: { id: input.versionId ?? a.currentVersionId ?? '', agentId },
+    });
     if (!v) throw new NotFoundException('Version not found');
 
-    let history: { role: 'user' | 'assistant'; content: string; attachments?: unknown }[] = [];
+    let history: {
+      role: 'user' | 'assistant';
+      content: string;
+      attachments?: unknown;
+    }[] = [];
     if (input.conversationId) {
-      const convo = await this.db.conversation.findFirst({ where: { id: input.conversationId, agentId, userId, organizationId } });
+      const convo = await this.db.conversation.findFirst({
+        where: { id: input.conversationId, agentId, userId, organizationId },
+      });
       if (!convo) throw new NotFoundException('Conversation not found');
       const past = await this.db.conversationMessage.findMany({
         where: { conversationId: convo.id },
@@ -61,83 +92,197 @@ export class AgentRunnerService {
     // Images: the ones sent now; on a follow-up without images, the chat's latest image (so "make it blue" edits it).
     let imageIds = input.attachmentIds ?? [];
     if (!imageIds.length) {
-      const latest = [...history].reverse().find((m) => Array.isArray(m.attachments) && m.attachments.length);
+      const latest = [...history]
+        .reverse()
+        .find((m) => Array.isArray(m.attachments) && m.attachments.length);
       if (latest) imageIds = (latest.attachments as string[]).slice(-1);
     }
-    const images: ChatImage[] = (await this.files.load(organizationId, imageIds)).map(({ data, mediaType }) => ({ data, mediaType }));
+    const images: ChatImage[] = (
+      await this.files.load(organizationId, imageIds)
+    ).map(({ data, mediaType }) => ({ data, mediaType }));
 
     const tools = Array.isArray(v.tools) ? (v.tools as string[]) : [];
-    const ownFallbacks = Array.isArray(v.fallbackModelIds) ? (v.fallbackModelIds as string[]) : [];
+    const ownFallbacks = Array.isArray(v.fallbackModelIds)
+      ? (v.fallbackModelIds as string[])
+      : [];
     // A preferred model (from the task router) goes first; the agent's configured models follow as backups.
-    const chain = [...new Set([input.preferredModelId ?? v.aiModelId, v.aiModelId, ...ownFallbacks])];
+    const chain = [
+      ...new Set([
+        input.preferredModelId ?? v.aiModelId,
+        v.aiModelId,
+        ...ownFallbacks,
+      ]),
+    ];
 
-    const result = await this.gateway.generate({
+    // Live run: listed in the Control Center, where it can be stopped. The time limit stops it the same way.
+    const live = this.runs.start({
       organizationId,
-      aiModelId: chain[0],
-      fallbackModelIds: chain.slice(1),
-      system:
-        `You are ${a.name}, ${a.role}. Today's date is ${new Date().toISOString().slice(0, 10)}.` +
-        (v.webSearch || tools.some((t) => t !== 'create_image')
-          ? ' You can research the web with your tools: for anything current or factual, search first, read the best sources, ' +
-            'then answer and cite the sources you used. End with a "Sources" list giving the full URL of each source. ' +
-            'Never invent sources, URLs or statistics.'
-          : '') +
-        (tools.includes('create_image')
-          ? ' When asked to create, draw or render a picture, call create_image with a detailed prompt; the image is attached to your reply.'
-          : '') +
-        `\n\n${v.instructions}`,
-      messages: [...history.map(({ role, content }) => ({ role, content })), { role: 'user', content: input.message, images }],
-      temperature: v.temperature,
-      maxOutputTokens: v.maxOutputTokens,
-      // Built-in search belongs to the agent's own main model; skip it when the router swapped in another model.
-      webSearch: v.webSearch && chain[0] === v.aiModelId,
-      reasoning: v.reasoning,
-      tools,
       agentId: a.id,
-      agentVersionId: v.id,
+      agentName: a.name,
       userId,
       source: input.source,
+      label: input.message.replace(/\s+/g, ' ').trim().slice(0, 100),
     });
+    const stop = new AbortController();
+    live.signal.addEventListener(
+      'abort',
+      () => stop.abort(live.signal.reason),
+      { once: true },
+    );
+    const timer = v.maxRuntimeSec
+      ? setTimeout(
+          () =>
+            stop.abort(
+              new RunStopped(
+                `Stopped: time limit of ${v.maxRuntimeSec}s reached`,
+              ),
+            ),
+          v.maxRuntimeSec * 1000,
+        )
+      : undefined;
+
+    let result: Awaited<ReturnType<GatewayService['generate']>>;
+    try {
+      result = await this.gateway.generate({
+        organizationId,
+        aiModelId: chain[0],
+        fallbackModelIds: chain.slice(1),
+        system:
+          `You are ${a.name}, ${a.role}. Today's date is ${new Date().toISOString().slice(0, 10)}.` +
+          (v.webSearch ||
+          tools.some((t) =>
+            ['web_search', 'read_page', 'wikipedia'].includes(t),
+          )
+            ? ' You can research the web with your tools: for anything current or factual, search first, read the best sources, ' +
+              'then answer and cite the sources you used. End with a "Sources" list giving the full URL of each source. ' +
+              'Never invent sources, URLs or statistics.'
+            : '') +
+          (tools.some((t) => t === 'send_email' || t === 'http_request')
+            ? " Sending email and changing data through http_request need a person's approval: when a tool says it is waiting for approval, " +
+              'tell the user plainly that it is waiting in the Control Center and has not happened yet.'
+            : '') +
+          (tools.includes('create_image')
+            ? ' When asked to create, draw or render a picture, call create_image with a detailed prompt; the image is attached to your reply.'
+            : '') +
+          `\n\n${v.instructions}`,
+        messages: [
+          ...history.map(({ role, content }) => ({ role, content })),
+          { role: 'user', content: input.message, images },
+        ],
+        temperature: v.temperature,
+        maxOutputTokens: v.maxOutputTokens,
+        // Built-in search belongs to the agent's own main model; skip it when the router swapped in another model.
+        webSearch: v.webSearch && chain[0] === v.aiModelId,
+        reasoning: v.reasoning,
+        tools,
+        agentId: a.id,
+        agentVersionId: v.id,
+        userId,
+        source: input.source,
+        abortSignal: stop.signal,
+        onActivity: live.setActivity,
+        limits: { maxCostUsd: v.maxCostUsd, maxSteps: v.maxSteps },
+        actionContext: {
+          requestApproval: (r) =>
+            this.approvals.request({
+              ...r,
+              organizationId,
+              agentId: a.id,
+              agentName: a.name,
+              userId,
+              source: input.source,
+            }),
+        },
+      });
+    } finally {
+      clearTimeout(timer);
+      live.end();
+    }
 
     // Save pictures the model created, so they can be shown, downloaded and edited further.
     const generatedIds: string[] = [];
     for (const [i, img] of result.images.entries()) {
       const saved = await this.files.save({
-        organizationId, userId, data: img.data, source: 'generated',
+        organizationId,
+        userId,
+        data: img.data,
+        source: 'generated',
         fileName: `${a.name.replace(/\W+/g, '-').toLowerCase()}-${Date.now()}-${i + 1}.${img.mediaType.split('/')[1] ?? 'png'}`,
       });
       generatedIds.push(saved.id);
     }
 
     const meta = {
-      model: result.model, version: v.version, inputTokens: result.inputTokens,
-      outputTokens: result.outputTokens, costUsd: result.costUsd, latencyMs: result.latencyMs,
-      sources: result.sources, steps: result.steps, fallbacks: result.fallbacks,
+      model: result.model,
+      version: v.version,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
+      costUsd: result.costUsd,
+      latencyMs: result.latencyMs,
+      sources: result.sources,
+      steps: result.steps,
+      fallbacks: result.fallbacks,
       images: generatedIds,
     };
     const { images: _bytes, ...summary } = result; // keep image bytes out of API responses
-    if (input.saveConversation === false) return { ...summary, images: generatedIds, version: v.version, conversationId: null, meta, agentName: a.name };
+    if (input.saveConversation === false)
+      return {
+        ...summary,
+        images: generatedIds,
+        version: v.version,
+        conversationId: null,
+        meta,
+        agentName: a.name,
+      };
 
     const conversationId = await this.db.$transaction(async (tx) => {
       const convoId =
         input.conversationId ??
-        (await tx.conversation.create({
-          data: { organizationId, agentId, userId, title: input.message.replace(/\s+/g, ' ').trim().slice(0, 80) },
-        })).id;
+        (
+          await tx.conversation.create({
+            data: {
+              organizationId,
+              agentId,
+              userId,
+              title: input.message.replace(/\s+/g, ' ').trim().slice(0, 80),
+            },
+          })
+        ).id;
       await tx.conversationMessage.create({
-        data: { conversationId: convoId, role: 'user', content: input.message, attachments: input.attachmentIds?.length ? input.attachmentIds : undefined },
+        data: {
+          conversationId: convoId,
+          role: 'user',
+          content: input.message,
+          attachments: input.attachmentIds?.length
+            ? input.attachmentIds
+            : undefined,
+        },
       });
       // +1 ms keeps the reply ordered after the question even on coarse clocks.
       await tx.conversationMessage.create({
         data: {
-          conversationId: convoId, role: 'assistant', content: result.text, meta: meta as object,
-          attachments: generatedIds.length ? generatedIds : undefined, createdAt: new Date(Date.now() + 1),
+          conversationId: convoId,
+          role: 'assistant',
+          content: result.text,
+          meta: meta as object,
+          attachments: generatedIds.length ? generatedIds : undefined,
+          createdAt: new Date(Date.now() + 1),
         },
       });
-      await tx.conversation.update({ where: { id: convoId }, data: { updatedAt: new Date() } });
+      await tx.conversation.update({
+        where: { id: convoId },
+        data: { updatedAt: new Date() },
+      });
       return convoId;
     });
 
-    return { ...summary, images: generatedIds, version: v.version, conversationId, meta, agentName: a.name };
+    return {
+      ...summary,
+      images: generatedIds,
+      version: v.version,
+      conversationId,
+      meta,
+      agentName: a.name,
+    };
   }
 }

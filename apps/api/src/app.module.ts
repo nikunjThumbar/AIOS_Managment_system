@@ -19,6 +19,8 @@ import { AttachmentsController, AttachmentService } from './attachments/attachme
 import { AgentsController } from './agents/agents.controller.js';
 import { UsageController } from './usage/usage.controller.js';
 import { ConversationsController } from './conversations/conversations.controller.js';
+import { RunRegistry } from './control/runs.js';
+import { ApprovalService, ApprovalsController, ControlController } from './control/control.js';
 
 @Controller('health')
 class HealthController {
@@ -39,7 +41,7 @@ class HealthController {
     PrismaModule,
     AuditModule,
   ],
-  controllers: [HealthController, AuthController, OrgsController, ModelsController, AgentsController, UsageController, ConversationsController, TasksController, WorkflowsController, AttachmentsController],
-  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, GatewayService, AgentRunnerService, TaskRouter, TaskService, WorkflowEngine, AttachmentService],
+  controllers: [HealthController, AuthController, OrgsController, ModelsController, AgentsController, UsageController, ConversationsController, TasksController, WorkflowsController, AttachmentsController, ApprovalsController, ControlController],
+  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, GatewayService, AgentRunnerService, TaskRouter, TaskService, WorkflowEngine, AttachmentService, RunRegistry, ApprovalService],
 })
 export class AppModule {}

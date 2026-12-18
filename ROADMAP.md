@@ -196,18 +196,24 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Models page: "Sees images" / "Creates images", guessed automatically on sync
 - [x] **Image Studio** agent (Gemini 3.5 Flash): screenshot, UI, chart and document analysis with exact text reading
 - [x] `create_image` tool backed by Pollinations.ai: any tool-calling agent writes a detailed prompt and the picture is attached to its reply (Image Studio has it)
-- [ ] Better image quality: free Pollinations key (`POLLINATIONS_API_KEY`) or Gemini billing for the Gemini image models
+- [x] Better image quality: Pollinations key on the Models page (flux model, 1024px+, no watermark)
 - [ ] Images on tasks and workflow steps
 
-### Phase 2 — Control + Security (weeks 4–5) · *modules 6, 8*
-- [ ] Tool system: built-in tools (web search, HTTP request, send email, database query, file read)
-- [ ] Agent policies: allowed tools, data access, cost/step/time limits
-- [ ] Risk levels + approval rules
-- [ ] **Approval inbox**: approve / edit / reject
-- [ ] **Kill switch**: stop a run, an agent, or everything
-- [ ] Live run view
+### Phase 2 — Control + Security · *modules 6, 8* · core done (2026-12-18)
+- [x] Phase 1 re-checked first: 26 live checks (providers, models, agents, versions, lifecycle, chats, costs, live research) all pass
+- [x] Risk levels per tool: low runs on its own, medium runs and shows in the steps, **high waits for approval**
+- [x] New tools: `http_request` (GET runs at once; POST/PUT/PATCH/DELETE need approval; private addresses blocked) and `send_email` (always needs approval; SMTP_URL in .env)
+- [x] **Approval inbox** (Control Center): approve, edit then approve, or reject; AIOS carries out the action after approval; every decision audited
+- [x] **Kill switch**: stop one run, every run of an agent (Pause/Retire), or **Stop all** (stops everything and blocks new runs until an admin resumes); red banner on every page
+- [x] **Live run view**: what each agent is doing right now, steps and time, with a Stop button
+- [x] Agent policy limits: max cost per run, max tool steps, max run time
+- [x] Mock model test commands (`mock:wait N`, `mock:call tool {json}`) so control features are tested offline
+- [ ] Pause a run, edit a step's output, then resume (needs runs that survive restarts: background job queue)
+- [ ] Data-access policies (which knowledge/memory an agent may read) — with Phase 4
+- [ ] More tools: database query, file read; notifications (in-app, email) for new approvals
+- [ ] Approval rules per agent (e.g. also approve medium-risk actions); allowed email domains
 
-**Done when:** an agent tries to send an email, the run waits, a human approves it in the inbox, and the run continues. Pressing Stop All halts every agent.
+**Done when:** an agent tries to send an email, the request waits, a human approves it in the inbox, and AIOS carries it out. Pressing Stop All halts every agent. ✅ Both verified live (the email itself needs SMTP settings to be delivered).
 
 ### Phase 3 — Workflows ✅ core done (2026-12-17) · *module 2*
 - [x] Workflows: ordered steps, each an agent with its own job; every step gets the task plus the team's work so far (trimmed for token limits); the last step delivers the result
