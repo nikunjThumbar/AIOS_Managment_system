@@ -2,18 +2,20 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
+import { createImage } from './image-tools.js';
 
 /**
  * Free research tools agents can call: web search, page reading and Wikipedia.
  * They run inside AIOS, so they work with any model that supports tool calling.
  */
 
-export const TOOL_NAMES = ['web_search', 'read_page', 'wikipedia'] as const;
+export const TOOL_NAMES = ['web_search', 'read_page', 'wikipedia', 'create_image'] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 const UA = 'AIOS-Research/0.1 (+https://github.com/; automated research tool)';
 const MAX_PAGE_BYTES = 1_500_000;
 const MAX_PAGE_CHARS = 8_000;
+const MAX_CREATED_IMAGES = 4;
 
 export interface SearchResult {
   title: string;
@@ -293,6 +295,8 @@ export interface ResearchTrace {
   sources: Map<string, string | undefined>;
   /** Every search result the agent saw; the ones its answer cites become sources too. */
   searchResults: Map<string, string>;
+  /** Images made by create_image during the run. */
+  images?: { data: Uint8Array; mediaType: string }[];
 }
 
 export function buildResearchTools(names: string[], trace: ResearchTrace) {
@@ -345,6 +349,27 @@ export function buildResearchTools(names: string[], trace: ResearchTrace) {
           if (r.found) trace.sources.set(r.url, `${r.title} — Wikipedia`);
           return r;
         }, (r) => (r.found ? r.title : 'no article found')),
+    });
+
+  if (names.includes('create_image'))
+    tools.create_image = tool({
+      description:
+        'Create a picture from a text description (free Pollinations.ai service). Write a detailed English prompt: subject, style, ' +
+        'composition, colours, lighting. The image is attached to your reply automatically; do not paste links to it. ' +
+        `At most ${MAX_CREATED_IMAGES} images per reply.`,
+      inputSchema: z.object({
+        prompt: z.string().min(3).max(1500).describe('Detailed description of the image'),
+        width: z.number().int().min(256).max(1536).optional().describe('Pixels, default 1024'),
+        height: z.number().int().min(256).max(1536).optional().describe('Pixels, default 1024'),
+      }),
+      execute: ({ prompt, width, height }) =>
+        wrap('create_image', prompt, async () => {
+          trace.images ??= [];
+          if (trace.images.length >= MAX_CREATED_IMAGES) throw new Error(`Limit of ${MAX_CREATED_IMAGES} images per reply reached`);
+          const img = await createImage(prompt, { width, height });
+          trace.images.push({ data: img.data, mediaType: img.mediaType });
+          return { created: true, image: trace.images.length };
+        }, (r) => `image ${r.image} created`),
     });
 
   return tools;

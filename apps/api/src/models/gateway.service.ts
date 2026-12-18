@@ -222,7 +222,8 @@ export class GatewayService {
     }
     const images = result.files
       .filter((f) => f.mediaType.startsWith('image/'))
-      .map((f) => ({ data: f.uint8Array, mediaType: f.mediaType }));
+      .map((f) => ({ data: f.uint8Array, mediaType: f.mediaType }))
+      .concat(trace.images ?? []);
     if (!text.trim() && !images.length) throw new Error('The model returned an empty answer');
     return {
       text,

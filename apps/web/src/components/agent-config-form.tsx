@@ -54,7 +54,7 @@ export function AgentConfigFields({ models, defaults }: { models: AiModel[]; def
         <p className="mt-1 text-xs text-zinc-500">How long the model thinks before answering. Applies to Gemini models.</p>
       </div>
       <fieldset className="space-y-2">
-        <legend className="label">Research tools</legend>
+        <legend className="label">Tools</legend>
         {AGENT_TOOLS.map((t) => (
           <label key={t.name} className="flex items-start gap-2 text-sm">
             <input type="checkbox" name="tools" value={t.name} defaultChecked={defaults?.tools?.includes(t.name)} className="mt-0.5" />

@@ -216,7 +216,7 @@ export default function AgentDetail() {
               <dl className="space-y-2 text-sm">
                 <div><dt className="text-xs text-zinc-500">Model</dt><dd>{current.aiModel.displayName}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Backup models</dt><dd>{(current.fallbackModelIds ?? []).map((id) => models.find((m) => m.id === id)?.displayName ?? "deleted model").join(" → ") || "None"}</dd></div>
-                <div><dt className="text-xs text-zinc-500">Research tools</dt><dd>{[...(current.tools ?? []).map((t) => AGENT_TOOLS.find((x) => x.name === t)?.label ?? t), ...(current.webSearch ? ["Built-in web search (main model)"] : [])].join(", ") || "None"}</dd></div>
+                <div><dt className="text-xs text-zinc-500">Tools</dt><dd>{[...(current.tools ?? []).map((t) => AGENT_TOOLS.find((x) => x.name === t)?.label ?? t), ...(current.webSearch ? ["Built-in web search (main model)"] : [])].join(", ") || "None"}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Reasoning effort</dt><dd className="capitalize">{current.reasoning ?? "model default"}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Temperature / max tokens</dt><dd>{current.temperature ?? "default"} / {current.maxOutputTokens ?? "default"}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Instructions</dt><dd className="whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">{current.instructions}</dd></div>
@@ -257,11 +257,11 @@ export default function AgentDetail() {
                 <p className="whitespace-pre-wrap">{m.content}</p>
                 {m.steps && m.steps.length > 0 && (
                   <details className="mt-2 border-t border-zinc-200 pt-2 text-xs dark:border-zinc-700">
-                    <summary className="cursor-pointer font-medium text-zinc-500">Research steps ({m.steps.length})</summary>
+                    <summary className="cursor-pointer font-medium text-zinc-500">Tool steps ({m.steps.length})</summary>
                     <ol className="mt-1 space-y-0.5 pl-1">
                       {m.steps.map((st, j) => (
                         <li key={j} className={st.ok ? "text-zinc-600 dark:text-zinc-400" : "text-red-600"}>
-                          {st.tool === "web_search" ? "Searched" : st.tool === "read_page" ? "Read" : "Wikipedia"}: <span className="break-all">{st.input}</span>
+                          {({ web_search: "Searched", read_page: "Read", wikipedia: "Wikipedia", create_image: "Created image" } as Record<string, string>)[st.tool] ?? st.tool}: <span className="break-all">{st.input}</span>
                           {st.detail && <span className="text-zinc-500"> — {st.detail}</span>}
                         </li>
                       ))}

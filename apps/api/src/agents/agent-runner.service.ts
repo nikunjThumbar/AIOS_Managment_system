@@ -77,10 +77,13 @@ export class AgentRunnerService {
       fallbackModelIds: chain.slice(1),
       system:
         `You are ${a.name}, ${a.role}. Today's date is ${new Date().toISOString().slice(0, 10)}.` +
-        (v.webSearch || tools.length
+        (v.webSearch || tools.some((t) => t !== 'create_image')
           ? ' You can research the web with your tools: for anything current or factual, search first, read the best sources, ' +
             'then answer and cite the sources you used. End with a "Sources" list giving the full URL of each source. ' +
             'Never invent sources, URLs or statistics.'
+          : '') +
+        (tools.includes('create_image')
+          ? ' When asked to create, draw or render a picture, call create_image with a detailed prompt; the image is attached to your reply.'
           : '') +
         `\n\n${v.instructions}`,
       messages: [...history.map(({ role, content }) => ({ role, content })), { role: 'user', content: input.message, images }],

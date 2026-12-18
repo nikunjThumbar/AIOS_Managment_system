@@ -67,6 +67,7 @@ export const AGENT_TOOLS = [
   { name: "web_search", label: "Web search", hint: "Find current pages and news (free: Bing News + Wikipedia; better with a Tavily or Brave key)" },
   { name: "read_page", label: "Read web pages", hint: "Open a page and read its text to check facts" },
   { name: "wikipedia", label: "Wikipedia", hint: "Background facts, definitions and history" },
+  { name: "create_image", label: "Create images", hint: "Draw pictures with the free Pollinations.ai service (prompts are sent to it; no key needed)" },
 ];
 
 export interface ConversationSummary {

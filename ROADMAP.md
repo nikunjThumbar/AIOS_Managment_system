@@ -195,7 +195,8 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Image generation path for image-output models (Gemini image / nano-banana): pictures saved, shown and downloadable
 - [x] Models page: "Sees images" / "Creates images", guessed automatically on sync
 - [x] **Image Studio** agent (Gemini 3.5 Flash): screenshot, UI, chart and document analysis with exact text reading
-- [ ] Image creation on this account: the free Gemini key has no image-generation quota (needs billing, or a free image provider)
+- [x] `create_image` tool backed by Pollinations.ai: any tool-calling agent writes a detailed prompt and the picture is attached to its reply (Image Studio has it)
+- [ ] Better image quality: free Pollinations key (`POLLINATIONS_API_KEY`) or Gemini billing for the Gemini image models
 - [ ] Images on tasks and workflow steps
 
 ### Phase 2 — Control + Security (weeks 4–5) · *modules 6, 8*
