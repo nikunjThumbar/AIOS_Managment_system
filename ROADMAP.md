@@ -189,6 +189,15 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] "Needs attention" on the dashboard: failed tasks and unfinished high/critical work
 - [x] Multi-agent tasks: the router proposes a team plan when a task needs several specialists
 
+### Images ✅ done (2026-12-18)
+- [x] Image uploads in chat (button or paste, up to 4 × 6 MB; PNG, JPEG, WebP, GIF checked by content), stored per organization in apps/api/storage
+- [x] Images go only to models that can see them; follow-ups reuse the chat's latest image
+- [x] Image generation path for image-output models (Gemini image / nano-banana): pictures saved, shown and downloadable
+- [x] Models page: "Sees images" / "Creates images", guessed automatically on sync
+- [x] **Image Studio** agent (Gemini 3.5 Flash): screenshot, UI, chart and document analysis with exact text reading
+- [ ] Image creation on this account: the free Gemini key has no image-generation quota (needs billing, or a free image provider)
+- [ ] Images on tasks and workflow steps
+
 ### Phase 2 — Control + Security (weeks 4–5) · *modules 6, 8*
 - [ ] Tool system: built-in tools (web search, HTTP request, send email, database query, file read)
 - [ ] Agent policies: allowed tools, data access, cost/step/time limits

@@ -1,12 +1,15 @@
 import 'dotenv/config';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module.js';
 
 if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not set');
 
-const app = await NestFactory.create(AppModule);
+const app = await NestFactory.create<NestExpressApplication>(AppModule);
+// Image uploads arrive as base64 JSON (up to 6 MB raw ≈ 8 MB encoded).
+app.useBodyParser('json', { limit: '9mb' });
 app.setGlobalPrefix('api');
 app.use(cookieParser());
 app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));

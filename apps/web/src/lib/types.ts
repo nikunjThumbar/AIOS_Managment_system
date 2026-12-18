@@ -7,7 +7,7 @@ export interface Provider {
 
 export interface AiModel {
   id: string; modelId: string; displayName: string; inputPricePerM: number; outputPricePerM: number;
-  enabled: boolean; tier: "fast" | "balanced" | "strong" | null; provider: { id: string; name: string; type: ProviderType; enabled: boolean };
+  enabled: boolean; supportsVision: boolean; supportsImageOutput: boolean; tier: "fast" | "balanced" | "strong" | null; provider: { id: string; name: string; type: ProviderType; enabled: boolean };
 }
 
 export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "RETIRED";
@@ -23,7 +23,7 @@ export interface Agent {
 }
 
 export interface RunResult {
-  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; sources: Source[]; steps: ResearchStep[]; fallbacks: string[];
+  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; sources: Source[]; steps: ResearchStep[]; fallbacks: string[]; images: string[];
 }
 
 export const PROVIDER_LABELS: Record<ProviderType, { label: string; hint: string; needsKey: boolean; defaultUrl?: string }> = {
@@ -75,7 +75,7 @@ export interface ConversationSummary {
 
 export interface ConversationDetail {
   id: string; title: string; agent: { id: string; name: string };
-  messages: { id: string; role: "user" | "assistant"; content: string; meta: CallMeta | null; createdAt: string }[];
+  messages: { id: string; role: "user" | "assistant"; content: string; meta: CallMeta | null; attachments: string[] | null; createdAt: string }[];
 }
 
 /** "v2 · llama3.2 · 512 tokens · $0 · 61.2s" under each reply. */

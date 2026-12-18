@@ -13,3 +13,4 @@ apps/api/.agents/
 apps/api/.windsurf/
 apps/api/.claude/
 apps/api/skills-lock.json
+apps/api/storage/

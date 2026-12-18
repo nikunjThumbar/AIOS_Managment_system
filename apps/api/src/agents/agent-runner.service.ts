@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { GatewayService, type GenerateRequest } from '../models/gateway.service.js';
+import { GatewayService, type ChatImage, type GenerateRequest } from '../models/gateway.service.js';
+import { AttachmentService } from '../attachments/attachments.js';
 
 /** Most recent messages sent to the model as context. */
 const HISTORY_LIMIT = 40;
@@ -16,6 +17,8 @@ export interface RunAgentInput {
   versionId?: string;
   /** Use this model first (e.g. picked by the task router); the agent's own models become backups. */
   preferredModelId?: string;
+  /** Images (attachment ids) sent with this message. */
+  attachmentIds?: string[];
   /** Save the exchange as a chat (default). Workflow steps keep their output on the run instead. */
   saveConversation?: boolean;
   source: GenerateRequest['source'];
@@ -31,6 +34,7 @@ export class AgentRunnerService {
   constructor(
     private readonly db: PrismaService,
     private readonly gateway: GatewayService,
+    private readonly files: AttachmentService,
   ) {}
 
   async run(input: RunAgentInput) {
@@ -41,7 +45,7 @@ export class AgentRunnerService {
     const v = await this.db.agentVersion.findFirst({ where: { id: input.versionId ?? a.currentVersionId ?? '', agentId } });
     if (!v) throw new NotFoundException('Version not found');
 
-    let history: { role: 'user' | 'assistant'; content: string }[] = [];
+    let history: { role: 'user' | 'assistant'; content: string; attachments?: unknown }[] = [];
     if (input.conversationId) {
       const convo = await this.db.conversation.findFirst({ where: { id: input.conversationId, agentId, userId, organizationId } });
       if (!convo) throw new NotFoundException('Conversation not found');
@@ -49,10 +53,18 @@ export class AgentRunnerService {
         where: { conversationId: convo.id },
         orderBy: { createdAt: 'desc' },
         take: HISTORY_LIMIT,
-        select: { role: true, content: true },
+        select: { role: true, content: true, attachments: true },
       });
       history = past.reverse() as typeof history;
     }
+
+    // Images: the ones sent now; on a follow-up without images, the chat's latest image (so "make it blue" edits it).
+    let imageIds = input.attachmentIds ?? [];
+    if (!imageIds.length) {
+      const latest = [...history].reverse().find((m) => Array.isArray(m.attachments) && m.attachments.length);
+      if (latest) imageIds = (latest.attachments as string[]).slice(-1);
+    }
+    const images: ChatImage[] = (await this.files.load(organizationId, imageIds)).map(({ data, mediaType }) => ({ data, mediaType }));
 
     const tools = Array.isArray(v.tools) ? (v.tools as string[]) : [];
     const ownFallbacks = Array.isArray(v.fallbackModelIds) ? (v.fallbackModelIds as string[]) : [];
@@ -71,7 +83,7 @@ export class AgentRunnerService {
             'Never invent sources, URLs or statistics.'
           : '') +
         `\n\n${v.instructions}`,
-      messages: [...history, { role: 'user', content: input.message }],
+      messages: [...history.map(({ role, content }) => ({ role, content })), { role: 'user', content: input.message, images }],
       temperature: v.temperature,
       maxOutputTokens: v.maxOutputTokens,
       // Built-in search belongs to the agent's own main model; skip it when the router swapped in another model.
@@ -84,12 +96,24 @@ export class AgentRunnerService {
       source: input.source,
     });
 
+    // Save pictures the model created, so they can be shown, downloaded and edited further.
+    const generatedIds: string[] = [];
+    for (const [i, img] of result.images.entries()) {
+      const saved = await this.files.save({
+        organizationId, userId, data: img.data, source: 'generated',
+        fileName: `${a.name.replace(/\W+/g, '-').toLowerCase()}-${Date.now()}-${i + 1}.${img.mediaType.split('/')[1] ?? 'png'}`,
+      });
+      generatedIds.push(saved.id);
+    }
+
     const meta = {
       model: result.model, version: v.version, inputTokens: result.inputTokens,
       outputTokens: result.outputTokens, costUsd: result.costUsd, latencyMs: result.latencyMs,
       sources: result.sources, steps: result.steps, fallbacks: result.fallbacks,
+      images: generatedIds,
     };
-    if (input.saveConversation === false) return { ...result, version: v.version, conversationId: null, meta, agentName: a.name };
+    const { images: _bytes, ...summary } = result; // keep image bytes out of API responses
+    if (input.saveConversation === false) return { ...summary, images: generatedIds, version: v.version, conversationId: null, meta, agentName: a.name };
 
     const conversationId = await this.db.$transaction(async (tx) => {
       const convoId =
@@ -97,15 +121,20 @@ export class AgentRunnerService {
         (await tx.conversation.create({
           data: { organizationId, agentId, userId, title: input.message.replace(/\s+/g, ' ').trim().slice(0, 80) },
         })).id;
-      await tx.conversationMessage.create({ data: { conversationId: convoId, role: 'user', content: input.message } });
+      await tx.conversationMessage.create({
+        data: { conversationId: convoId, role: 'user', content: input.message, attachments: input.attachmentIds?.length ? input.attachmentIds : undefined },
+      });
       // +1 ms keeps the reply ordered after the question even on coarse clocks.
       await tx.conversationMessage.create({
-        data: { conversationId: convoId, role: 'assistant', content: result.text, meta: meta as object, createdAt: new Date(Date.now() + 1) },
+        data: {
+          conversationId: convoId, role: 'assistant', content: result.text, meta: meta as object,
+          attachments: generatedIds.length ? generatedIds : undefined, createdAt: new Date(Date.now() + 1),
+        },
       });
       await tx.conversation.update({ where: { id: convoId }, data: { updatedAt: new Date() } });
       return convoId;
     });
 
-    return { ...result, version: v.version, conversationId, meta, agentName: a.name };
+    return { ...summary, images: generatedIds, version: v.version, conversationId, meta, agentName: a.name };
   }
 }

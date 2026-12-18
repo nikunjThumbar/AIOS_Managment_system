@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Pause, Play, Archive, Send, RotateCcw, Trash, Plus, MessageSquare, Globe } from "lucide-react";
+import { ArrowLeft, Pause, Play, Archive, Send, RotateCcw, Trash, Plus, MessageSquare, Globe, ImagePlus, X } from "lucide-react";
+import { MessageImages } from "@/components/message-images";
+import { MAX_IMAGES, checkImage, readAsDataUrl } from "@/lib/images";
 import { api, hasRole } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { ErrorBox, Empty } from "@/components/ui";
@@ -13,7 +15,8 @@ import {
   type Agent, type AgentStatus, type AiModel, type ConversationDetail, type ConversationSummary, type RunResult, type Source, type ResearchStep,
 } from "@/lib/types";
 
-type Msg = { role: "user" | "assistant"; content: string; meta?: string; sources?: Source[]; steps?: ResearchStep[] };
+type Msg = { role: "user" | "assistant"; content: string; meta?: string; sources?: Source[]; steps?: ResearchStep[]; images?: string[] };
+type Pending = { file: File; preview: string };
 
 const NEXT: Record<AgentStatus, { to: AgentStatus; label: string; icon: React.ElementType }[]> = {
   DRAFT: [{ to: "ACTIVE", label: "Activate", icon: Play }, { to: "RETIRED", label: "Retire", icon: Archive }],
@@ -32,6 +35,8 @@ export default function AgentDetail() {
   const [editing, setEditing] = useState(false);
   const [chat, setChat] = useState<Msg[]>([]);
   const [running, setRunning] = useState(false);
+  const [pending, setPending] = useState<Pending[]>([]); // images chosen or pasted, not sent yet
+  const fileInput = useRef<HTMLInputElement>(null);
   const [convos, setConvos] = useState<ConversationSummary[]>([]);
   const router = useRouter();
   const convoId = useSearchParams().get("c"); // the open chat lives in the URL, so it can be linked and reopened
@@ -57,7 +62,7 @@ export default function AgentDetail() {
     let cancelled = false;
     api<ConversationDetail>(`/conversations/${convoId}`)
       .then((c) => {
-        if (!cancelled) setChat(c.messages.map((m) => ({ role: m.role, content: m.content, meta: m.meta ? metaLine(m.meta) : undefined, sources: m.meta?.sources, steps: m.meta?.steps })));
+        if (!cancelled) setChat(c.messages.map((m) => ({ role: m.role, content: m.content, meta: m.meta ? metaLine(m.meta) : undefined, sources: m.meta?.sources, steps: m.meta?.steps, images: Array.isArray(m.attachments) ? m.attachments : undefined })));
       })
       .catch((e: Error) => setError(e.message));
     return () => { cancelled = true; };
@@ -94,22 +99,45 @@ export default function AgentDetail() {
     act(async () => { await api(`/agents/${id}/versions`, { method: "POST", json: body }); setEditing(false); });
   }
 
+  async function addImages(files: File[]) {
+    const problems = files.map(checkImage).filter(Boolean);
+    if (problems.length) setError(problems.join(". "));
+    const ok = files.filter((f) => !checkImage(f));
+    const room = MAX_IMAGES - pending.length;
+    if (ok.length > room) setError(`You can send up to ${MAX_IMAGES} images per message.`);
+    const added = await Promise.all(ok.slice(0, Math.max(0, room)).map(async (file) => ({ file, preview: await readAsDataUrl(file) })));
+    setPending((p) => [...p, ...added]);
+  }
+
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const text = String(new FormData(form).get("message") ?? "").trim();
-    if (!text) return;
-    form.reset();
-    const history: Msg[] = [...chat, { role: "user", content: text }];
-    setChat(history);
+    if (!text && !pending.length) return;
     setRunning(true);
     setError("");
+    let attachmentIds: string[] = [];
+    try {
+      // Upload images first; the run refers to them by id.
+      attachmentIds = await Promise.all(
+        pending.map((p) => api<{ id: string }>("/attachments", { method: "POST", json: { fileName: p.file.name, data: p.preview } }).then((a) => a.id)),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+      setRunning(false);
+      return;
+    }
+    const message = text || "Please look at this image.";
+    form.reset();
+    setPending([]);
+    const history: Msg[] = [...chat, { role: "user", content: message, images: attachmentIds }];
+    setChat(history);
     try {
       const r = await api<RunResult>(`/agents/${id}/run`, {
         method: "POST",
-        json: { message: text, ...(convoId && { conversationId: convoId }) },
+        json: { message, ...(convoId && { conversationId: convoId }), ...(attachmentIds.length && { attachmentIds }) },
       });
-      setChat([...history, { role: "assistant", content: r.text, meta: metaLine(r), sources: r.sources, steps: r.steps }]);
+      setChat([...history, { role: "assistant", content: r.text, meta: metaLine(r), sources: r.sources, steps: r.steps, images: r.images }]);
       if (r.conversationId !== convoId) openChat(r.conversationId);
       loadConvos().catch(() => {});
     } catch (err) {
@@ -225,6 +253,7 @@ export default function AgentDetail() {
             {chat.length === 0 && <Empty>{runnable ? "Send a message to test this agent. Every call is logged with its tokens and cost." : `This agent is ${agent.status.toLowerCase()} and cannot run.`}</Empty>}
             {chat.map((m, i) => (
               <div key={i} className={m.role === "user" ? "ml-10 rounded-xl bg-indigo-600 px-3 py-2 text-sm text-white" : "mr-10 rounded-xl bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800"}>
+                {m.images && <MessageImages ids={m.images} generated={m.role === "assistant"} />}
                 <p className="whitespace-pre-wrap">{m.content}</p>
                 {m.steps && m.steps.length > 0 && (
                   <details className="mt-2 border-t border-zinc-200 pt-2 text-xs dark:border-zinc-700">
@@ -260,9 +289,32 @@ export default function AgentDetail() {
             <div ref={endRef} />
           </div>
           {canEdit && runnable && (
-            <form onSubmit={send} className="mt-3 flex gap-2">
-              <input className="input" name="message" placeholder="Message the agent…" autoComplete="off" disabled={running} aria-label="Message" />
-              <button className="btn" disabled={running} aria-label="Send"><Send size={16} /></button>
+            <form onSubmit={send} className="mt-3 space-y-2">
+              {pending.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {pending.map((p, i) => (
+                    <div key={i} className="relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- local preview of a file not uploaded yet */}
+                      <img src={p.preview} alt={p.file.name} className="size-16 rounded-lg border border-zinc-200 object-cover dark:border-zinc-700" />
+                      <button type="button" onClick={() => setPending(pending.filter((_, j) => j !== i))} aria-label={`Remove ${p.file.name}`}
+                        className="absolute -top-1.5 -right-1.5 rounded-full bg-zinc-800 p-0.5 text-white"><X size={12} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-2">
+                <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden
+                  onChange={(e) => { addImages([...(e.target.files ?? [])]); e.target.value = ""; }} />
+                <button type="button" className="btn-ghost !px-2.5" disabled={running || pending.length >= MAX_IMAGES} onClick={() => fileInput.current?.click()}
+                  aria-label="Attach images" title="Attach images (or paste one into the message box)"><ImagePlus size={18} /></button>
+                <input className="input" name="message" placeholder={pending.length ? "Ask about the image…" : "Message the agent… (paste an image to attach it)"}
+                  autoComplete="off" disabled={running} aria-label="Message"
+                  onPaste={(e) => {
+                    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                    if (files.length) { e.preventDefault(); addImages(files); }
+                  }} />
+                <button className="btn" disabled={running} aria-label="Send"><Send size={16} /></button>
+              </div>
             </form>
           )}
         </section>

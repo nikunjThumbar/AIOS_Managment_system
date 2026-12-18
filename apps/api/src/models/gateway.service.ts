@@ -9,9 +9,31 @@ const MAX_TOOL_STEPS = 8;
 /** Whole-call limit: one answer, or a full research run with several tool steps. */
 const CALL_TIMEOUT_MS = 10 * 60_000;
 
+export interface ChatImage {
+  data: Uint8Array;
+  mediaType: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Images sent with this message (only models that can see images receive them). */
+  images?: ChatImage[];
+}
+
+/** Turns AIOS messages into AI SDK messages; images become file parts of user messages. */
+export function toModelMessages(messages: ChatMessage[]): ModelMessage[] {
+  return messages.map((m) =>
+    m.images?.length && m.role === 'user'
+      ? {
+          role: 'user' as const,
+          content: [
+            ...m.images.map((img) => ({ type: 'file' as const, mediaType: img.mediaType, data: img.data })),
+            { type: 'text' as const, text: m.content || 'Look at this image.' },
+          ],
+        }
+      : ({ role: m.role, content: m.content } as ModelMessage),
+  );
 }
 
 export interface GenerateRequest {
@@ -41,6 +63,8 @@ type ModelWithProvider = NonNullable<Awaited<ReturnType<PrismaService['aiModel']
 
 interface Attempt {
   text: string;
+  /** Images the model created (image-output models only). */
+  images: ChatImage[];
   sources: { url: string; title?: string }[];
   steps: ResearchTrace['steps'];
   inputTokens: number;
@@ -72,6 +96,13 @@ export class GatewayService {
       .filter((m): m is ModelWithProvider => !!m && m.enabled && m.provider.enabled);
     if (!found.some((m) => m.id === req.aiModelId)) throw new BadRequestException('Model not found');
     if (!chain.length) throw new BadRequestException('Model or provider is disabled');
+    // Images can only go to models that can see them; skip the rest of the chain for this request.
+    if (req.messages.some((m) => m.images?.length)) {
+      const seeing = chain.filter((m) => m.supportsVision || m.supportsImageOutput || m.provider.type === 'mock');
+      if (!seeing.length)
+        throw new BadRequestException('None of this agent\'s models can read images. Give it a vision model (for example a Gemini Flash model) as its main or backup model.');
+      chain.splice(0, chain.length, ...seeing);
+    }
 
     const primary = chain[0];
     if (req.webSearch && primary.id === req.aiModelId && !hasBuiltInSearch(primary.provider, primary.modelId) && !req.fallbackModelIds?.length)
@@ -143,18 +174,21 @@ export class GatewayService {
       const last = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
       const text = `[mock] ${req.system ? `(${req.system.slice(0, 40)}…) ` : ''}You said: ${last}`;
       return {
-        text, sources: [], steps: [],
+        text: req.messages.some((m) => m.images?.length) ? `${text} [with ${req.messages.flatMap((m) => m.images ?? []).length} image(s)]` : text,
+        images: [], sources: [], steps: [],
         inputTokens: estimateTokens((req.system ?? '') + req.messages.map((m) => m.content).join('')),
         outputTokens: estimateTokens(text),
       };
     }
 
     const started = Date.now();
-    const useTools = opts.builtIn || opts.tools.length > 0;
+    // Image models answer with pictures; they don't take part in tool loops.
+    const imageOut = model.supportsImageOutput;
+    const useTools = !imageOut && (opts.builtIn || opts.tools.length > 0);
     const result = await generateText({
       model: languageModel(model.provider, model.modelId),
       system: req.system,
-      messages: req.messages as ModelMessage[],
+      messages: toModelMessages(req.messages),
       temperature: req.temperature ?? undefined,
       maxOutputTokens: req.maxOutputTokens ?? undefined,
       abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
@@ -168,8 +202,13 @@ export class GatewayService {
         onStepEnd: ({ toolCalls }: { toolCalls: { toolName: string }[] }) =>
           this.log.log(`${model.modelId} step done at ${((Date.now() - started) / 1000).toFixed(1)}s; tools: ${toolCalls.map((c) => c.toolName).join(', ') || 'none (final answer)'}`),
       }),
-      ...(opts.reasoning && model.provider.type === 'google' && {
-        providerOptions: { google: { thinkingConfig: { thinkingLevel: opts.reasoning } } },
+      ...(model.provider.type === 'google' && (opts.reasoning || imageOut) && {
+        providerOptions: {
+          google: {
+            ...(opts.reasoning && !imageOut && { thinkingConfig: { thinkingLevel: opts.reasoning } }),
+            ...(imageOut && { responseModalities: ['TEXT', 'IMAGE'] }),
+          },
+        },
       }),
     });
 
@@ -181,9 +220,13 @@ export class GatewayService {
       // GPT-OSS cites with internal markers like 【1†L8-L15】 that mean nothing to readers.
       text = text.replace(/\s?【[^】]*】/g, '');
     }
-    if (!text.trim()) throw new Error('The model returned an empty answer');
+    const images = result.files
+      .filter((f) => f.mediaType.startsWith('image/'))
+      .map((f) => ({ data: f.uint8Array, mediaType: f.mediaType }));
+    if (!text.trim() && !images.length) throw new Error('The model returned an empty answer');
     return {
       text,
+      images,
       sources: collectSources(trace, [...result.sources, ...browsed], text),
       steps: trace.steps,
       inputTokens: result.usage.inputTokens ?? 0,

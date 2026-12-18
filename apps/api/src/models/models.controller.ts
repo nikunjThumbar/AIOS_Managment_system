@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
 import { encrypt } from '../common/crypto.js';
-import { listProviderModels, PROVIDER_TYPES, type ProviderType } from './provider-adapters.js';
+import { guessImageCapabilities, listProviderModels, PROVIDER_TYPES, type ProviderType } from './provider-adapters.js';
 import { GatewayService } from './gateway.service.js';
 
 class ProviderDto {
@@ -41,6 +41,7 @@ class UpdateModelDto {
   @IsOptional() @IsInt() @Min(1) contextWindow?: number;
   @IsOptional() @IsBoolean() supportsTools?: boolean;
   @IsOptional() @IsBoolean() supportsVision?: boolean;
+  @IsOptional() @IsBoolean() supportsImageOutput?: boolean;
   @IsOptional() @IsBoolean() enabled?: boolean;
 }
 
@@ -150,7 +151,9 @@ export class ModelsController {
     const fresh = ids.filter((m) => !existing.has(m));
     if (fresh.length)
       await this.db.aiModel.createMany({
-        data: fresh.map((modelId) => ({ organizationId: auth.organizationId, providerId: id, modelId, displayName: modelId })),
+        data: fresh.map((modelId) => ({
+          organizationId: auth.organizationId, providerId: id, modelId, displayName: modelId, ...guessImageCapabilities(p.type, modelId),
+        })),
       });
     await this.log(auth, 'provider.models_synced', 'provider', id, { added: fresh.length });
     return { added: fresh.length, total: ids.length };
@@ -174,7 +177,10 @@ export class ModelsController {
     if (await this.db.aiModel.findFirst({ where: { providerId: dto.providerId, modelId: dto.modelId } }))
       throw new BadRequestException('This provider already has a model with that ID');
     const m = await this.db.aiModel.create({
-      data: { ...dto, displayName: dto.displayName || dto.modelId, organizationId: auth.organizationId },
+      data: {
+        ...guessImageCapabilities((await this.provider(auth, dto.providerId)).type, dto.modelId),
+        ...dto, displayName: dto.displayName || dto.modelId, organizationId: auth.organizationId,
+      },
     });
     await this.log(auth, 'model.created', 'ai_model', m.id, { modelId: m.modelId });
     return m;

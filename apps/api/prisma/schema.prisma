@@ -36,6 +36,7 @@ model Organization {
   tasks       Task[]
   workflows   Workflow[]
   workflowRuns WorkflowRun[]
+  attachments Attachment[]
 }
 
 model Membership {
@@ -94,6 +95,7 @@ model AiModel {
   contextWindow   Int?
   supportsTools   Boolean        @default(false)
   supportsVision  Boolean        @default(false)
+  supportsImageOutput Boolean    @default(false) // can create or edit images (e.g. Gemini image models)
   tier            String? // fast | balanced | strong: used by the task router to pick a model
   enabled         Boolean        @default(true)
   createdAt       DateTime       @default(now())
@@ -197,6 +199,7 @@ model ConversationMessage {
   role           String // user | assistant
   content        String
   meta           Json? // assistant replies: model, version, tokens, cost, latency
+  attachments    Json? // attachment ids: images the user sent, or images the model created
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
@@ -289,4 +292,21 @@ model WorkflowRunStep {
   run         WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
 
   @@unique([runId, index])
+}
+
+// ---------- Files (images) sent to or created by models; bytes live in apps/api/storage ----------
+
+model Attachment {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  fileName       String
+  mediaType      String // image/png | image/jpeg | image/webp | image/gif
+  size           Int
+  path           String // relative to the storage folder
+  source         String       @default("upload") // upload | generated
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
 }

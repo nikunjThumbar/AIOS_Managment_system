@@ -92,3 +92,17 @@ export async function listProviderModels(p: Provider): Promise<string[]> {
       throw new Error(`Unsupported provider type: ${p.type}`);
   }
 }
+
+/**
+ * Best guess at what a model can do with images, from its provider and id. Used when models are synced;
+ * admins can correct it on the Models page.
+ */
+export function guessImageCapabilities(providerType: string, modelId: string) {
+  const id = modelId.toLowerCase();
+  const imageOutput = /image|nano-banana|imagen/.test(id) && !/tts|transcribe|embed/.test(id);
+  let vision = false;
+  if (providerType === 'google') vision = /^(gemini|gemma-[34])/.test(id) && !/tts|transcribe|embed|robotics|computer-use|lyria/.test(id);
+  else if (providerType === 'anthropic') vision = id.startsWith('claude');
+  else vision = /vision|vl\b|-vl-|llama-4|llava|pixtral|gpt-4o|gpt-4\.1|gpt-5|gemma-3|gemma-4|qwen.*vl/.test(id);
+  return { supportsVision: vision || imageOutput, supportsImageOutput: imageOutput };
+}

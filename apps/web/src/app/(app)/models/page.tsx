@@ -194,7 +194,7 @@ export default function ModelsPage() {
         {models.length === 0 ? <Empty>No models yet. Add a provider (its models load automatically) or add a model by hand below.</Empty> : (
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
-              <tr><th className="pb-2">Model</th><th className="pb-2">Provider</th><th className="pb-2">$ / 1M in</th><th className="pb-2">$ / 1M out</th><th className="pb-2" title="Used by the task router: Fast also routes tasks">Speed tier</th><th className="pb-2">Enabled</th><th /></tr>
+              <tr><th className="pb-2">Model</th><th className="pb-2">Provider</th><th className="pb-2">$ / 1M in</th><th className="pb-2">$ / 1M out</th><th className="pb-2" title="Used by the task router: Fast also routes tasks">Speed tier</th><th className="pb-2" title="Can read images you send">Sees images</th><th className="pb-2" title="Can create or edit images">Creates images</th><th className="pb-2">Enabled</th><th /></tr>
             </thead>
             <tbody>
               {models.map((m) => (
@@ -220,6 +220,12 @@ export default function ModelsPage() {
                       </select>
                     ) : <span className="capitalize">{m.tier ?? "—"}</span>}
                   </td>
+                  {(["supportsVision", "supportsImageOutput"] as const).map((f) => (
+                    <td key={f} className="py-2">
+                      <input type="checkbox" checked={m[f]} disabled={!isAdmin || !!busy} aria-label={f === "supportsVision" ? "Sees images" : "Creates images"}
+                        onChange={() => updateModel(m, { [f]: !m[f] })} />
+                    </td>
+                  ))}
                   <td className="py-2">
                     <input type="checkbox" checked={m.enabled} disabled={!isAdmin || !!busy} onChange={() => updateModel(m, { enabled: !m.enabled })} aria-label="Enabled" />
                   </td>

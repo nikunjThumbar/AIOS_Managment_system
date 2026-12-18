@@ -33,6 +33,7 @@ export interface RouteDecision {
 
 /** Words that point at a specialist, matched against agent names (first rule that fits wins). */
 const SPECIALIST_RULES: [RegExp, RegExp][] = [
+  [/\bimage|screenshot|photo|picture|logo|banner|icon design|illustration|ocr\b|read (the|this) (text|chart)|thumbnail/i, /image/i],
   [/shopify|liquid|storefront|theme app|metafield|checkout extension|hydrogen/i, /shopify/i],
   [/\bphp\b|laravel|wordpress|woocommerce|symfony|composer|codeigniter|xampp/i, /php|laravel/i],
   [/node(\.js|js)?\b|express|nest(js)?\b|npm\b|typescript backend|bun\b|deno/i, /node/i],

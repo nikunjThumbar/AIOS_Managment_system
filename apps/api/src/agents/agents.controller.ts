@@ -50,6 +50,7 @@ class StatusDto {
 class RunDto {
   @IsString() @MinLength(1) @MaxLength(20_000) message: string;
   @IsOptional() @IsString() conversationId?: string; // continue a saved chat; omitted = start a new one
+  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) attachmentIds?: string[]; // images sent with the message
   @IsOptional() @IsString() versionId?: string; // test an older version
 }
 
@@ -226,7 +227,7 @@ export class AgentsController {
   run(@Auth() auth: AuthContext, @Param('id') id: string, @Body() dto: RunDto) {
     return this.runner.run({
       organizationId: auth.organizationId, userId: auth.userId, agentId: id,
-      message: dto.message, conversationId: dto.conversationId, versionId: dto.versionId, source: 'playground',
+      message: dto.message, conversationId: dto.conversationId, versionId: dto.versionId, attachmentIds: dto.attachmentIds, source: 'playground',
     });
   }
 }

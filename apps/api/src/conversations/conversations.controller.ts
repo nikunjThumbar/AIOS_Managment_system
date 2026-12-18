@@ -36,7 +36,7 @@ export class ConversationsController {
       where: { id, ...this.mine(auth) },
       include: {
         agent: { select: { id: true, name: true } },
-        messages: { orderBy: { createdAt: 'asc' }, select: { id: true, role: true, content: true, meta: true, createdAt: true } },
+        messages: { orderBy: { createdAt: 'asc' }, select: { id: true, role: true, content: true, meta: true, attachments: true, createdAt: true } },
       },
     });
     if (!c) throw new NotFoundException('Conversation not found');

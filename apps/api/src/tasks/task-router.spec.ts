@@ -8,6 +8,7 @@ const agents: RoutableAgent[] = [
   { id: 'res', name: 'Researcher', role: 'a research specialist', description: null },
   { id: 'mob', name: 'Mobile App Developer', role: 'a mobile developer', description: null },
   { id: 'py', name: 'Python & AI Developer', role: 'a Python developer', description: null },
+  { id: 'img', name: 'Image Studio', role: 'an image analyst', description: null },
 ];
 
 describe('task router', () => {
@@ -19,6 +20,7 @@ describe('task router', () => {
     ['Something vague with no keywords', 'full'],
     ['Build a React Native screen with Expo camera', 'mob'],
     ['Write a FastAPI endpoint that summarises PDFs with an LLM', 'py'],
+    ['Design a logo for our bakery and describe the image', 'img'],
   ])('keyword rules send "%s" to %s', (task, id) => {
     expect(keywordRoute(task, agents).agentId).toBe(id);
   });
