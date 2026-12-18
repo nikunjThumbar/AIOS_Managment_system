@@ -199,21 +199,27 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Better image quality: Pollinations key on the Models page (flux model, 1024px+, no watermark)
 - [ ] Images on tasks and workflow steps
 
-### Phase 2 — Control + Security · *modules 6, 8* · core done (2026-12-18)
+### Phase 2 — Control + Security ✅ done (2026-12-18) · *modules 6, 8*
 - [x] Phase 1 re-checked first: 26 live checks (providers, models, agents, versions, lifecycle, chats, costs, live research) all pass
 - [x] Risk levels per tool: low runs on its own, medium runs and shows in the steps, **high waits for approval**
-- [x] New tools: `http_request` (GET runs at once; POST/PUT/PATCH/DELETE need approval; private addresses blocked) and `send_email` (always needs approval; SMTP_URL in .env)
-- [x] **Approval inbox** (Control Center): approve, edit then approve, or reject; AIOS carries out the action after approval; every decision audited
-- [x] **Kill switch**: stop one run, every run of an agent (Pause/Retire), or **Stop all** (stops everything and blocks new runs until an admin resumes); red banner on every page
+- [x] Tools: `http_request` (GET runs at once; POST/PUT/PATCH/DELETE need approval; private addresses blocked), `send_email` (always needs approval; `SMTP_URL` in .env), `database_query` (read-only SQL on SQLite or PostgreSQL), `read_file` (text files inside a chosen folder; secrets and binaries refused, no path traversal)
+- [x] **Approval inbox** (Control Center): approve, edit then approve, or reject; AIOS carries out the action after approval; every decision audited; an edited request must still respect the agent's policy
+- [x] **Kill switch**: stop one run, every run of an agent (Pause/Retire), or **Stop all** (blocks new runs until an admin resumes); red banner on every page
 - [x] **Live run view**: what each agent is doing right now, steps and time, with a Stop button
-- [x] Agent policy limits: max cost per run, max tool steps, max run time
+- [x] Agent limits: max cost per run, max tool steps, max run time
+- [x] **Agent policies**: allowed email domains, allowed API hosts, "approve everything" (reads wait too), and which data sources the agent may read
+- [x] **Data sources** (Security page, admin only): databases and folders, connection details encrypted, read-only by construction (read-only connection plus SQL check), each agent sees only the sources it was given
+- [x] **Pause, edit, resume** workflow runs: Pause stops the working step (it runs again on Resume); a person can correct a finished step's work and later steps build on it; cancel works while paused
+- [x] **Workflows wait for approvals**: a step that asks for a risky action makes the workflow wait; after the decision it continues by itself and the next step knows what happened
+- [x] Runs survive restarts: interrupted workflow runs are paused (not failed), finished steps keep their work
+- [x] Approval notifications: in-app (sidebar count, dashboard card) and email to owners/admins when `SMTP_URL` is set
 - [x] Mock model test commands (`mock:wait N`, `mock:call tool {json}`) so control features are tested offline
-- [ ] Pause a run, edit a step's output, then resume (needs runs that survive restarts: background job queue)
-- [ ] Data-access policies (which knowledge/memory an agent may read) — with Phase 4
-- [ ] More tools: database query, file read; notifications (in-app, email) for new approvals
-- [ ] Approval rules per agent (e.g. also approve medium-risk actions); allowed email domains
+- [ ] Single chat/task runs are not resumable after a restart (they are marked failed; workflows are)
+- [ ] MySQL data sources; queue-based execution (BullMQ + Redis) when more than one API server runs
+- [ ] Slack notifications; per-user notification settings
+- [ ] Data-access policies for memory/knowledge — with Phase 4
 
-**Done when:** an agent tries to send an email, the request waits, a human approves it in the inbox, and AIOS carries it out. Pressing Stop All halts every agent. ✅ Both verified live (the email itself needs SMTP settings to be delivered).
+**Done when:** an agent tries to send an email, the request waits, a human approves it in the inbox, and AIOS carries it out. Pressing Stop All halts every agent. ✅ Both verified live (email delivery needs `SMTP_URL`; verified with a faked mail transport).
 
 ### Phase 3 — Workflows ✅ core done (2026-12-17) · *module 2*
 - [x] Workflows: ordered steps, each an agent with its own job; every step gets the task plus the team's work so far (trimmed for token limits); the last step delivers the result

@@ -30,6 +30,7 @@ model Organization {
   haltedAt    DateTime?
   haltedById  String?
   approvals   Approval[]
+  dataSources DataSource[]
   memberships Membership[]
   auditLogs   AuditLog[]
   providers   Provider[]
@@ -148,6 +149,10 @@ model AgentVersion {
   maxCostUsd      Float? // policy: stop a run once it has cost this much
   maxSteps        Int? // policy: most model/tool round trips in one run
   maxRuntimeSec   Int? // policy: stop a run after this many seconds
+  allowedEmailDomains Json? // policy: send_email only to these domains; null/empty = any
+  allowedApiHosts Json? // policy: http_request only to these hosts (and their subdomains); null/empty = any public host
+  approveAllActions Boolean   @default(false) // policy: API calls, database queries and file reads also wait for approval
+  dataSourceIds   Json? // policy: data sources the agent may read
   changeNote      String?
   createdById     String
   createdAt       DateTime    @default(now())
@@ -269,10 +274,12 @@ model WorkflowRun {
   userId         String
   name           String
   input          String
-  status         String            @default("RUNNING") // RUNNING | DONE | FAILED | CANCELLED
+  status         String            @default("RUNNING") // RUNNING | PAUSED | WAITING (for approval) | DONE | FAILED | CANCELLED
   output         String?
   error          String?
   cancelRequested Boolean          @default(false)
+  pauseRequested Boolean           @default(false)
+  pausedReason   String?
   createdAt      DateTime          @default(now())
   finishedAt     DateTime?
   organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -328,6 +335,8 @@ model Approval {
   source         String
   tool           String
   risk           String // medium | high
+  workflowRunId  String? // set when a workflow step asked; the run waits for the decision
+  stepId         String?
   summary        String
   input          Json
   status         String       @default("PENDING") // PENDING | RUNNING (approved, being carried out) | REJECTED | DONE | FAILED
@@ -340,4 +349,21 @@ model Approval {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, status, createdAt])
+}
+
+/// A company database or folder agents may read (read-only), given to agents one by one.
+model DataSource {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  type           String // sqlite | postgres | mysql | folder
+  secretEnc      String? // database connection URL, AES-256-GCM; never returned by the API
+  path           String? // folder on the server, or SQLite file
+  enabled        Boolean      @default(true)
+  createdById    String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
 }

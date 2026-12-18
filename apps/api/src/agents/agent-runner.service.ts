@@ -10,6 +10,8 @@ import {
   type GenerateRequest,
 } from '../models/gateway.service.js';
 import { AttachmentService } from '../attachments/attachments.js';
+import { DataSourceService } from '../control/data-sources.js';
+import { idsOf, policyOf } from '../tools/action-tools.js';
 import { RunRegistry, RunStopped } from '../control/runs.js';
 import { ApprovalService } from '../control/control.js';
 
@@ -32,6 +34,10 @@ export interface RunAgentInput {
   /** Save the exchange as a chat (default). Workflow steps keep their output on the run instead. */
   saveConversation?: boolean;
   source: GenerateRequest['source'];
+  /** Stops the run from outside, e.g. Pause on a workflow. */
+  abortSignal?: AbortSignal;
+  /** Set for workflow steps: approvals this run asks for make the workflow wait. */
+  workflow?: { runId: string; stepId: string };
 }
 
 /**
@@ -47,6 +53,7 @@ export class AgentRunnerService {
     private readonly files: AttachmentService,
     private readonly runs: RunRegistry,
     private readonly approvals: ApprovalService,
+    private readonly dataSources: DataSourceService,
   ) {}
 
   async run(input: RunAgentInput) {
@@ -102,6 +109,12 @@ export class AgentRunnerService {
     ).map(({ data, mediaType }) => ({ data, mediaType }));
 
     const tools = Array.isArray(v.tools) ? (v.tools as string[]) : [];
+    const sourceIds = idsOf(v.dataSourceIds);
+    const sources = tools.some(
+      (t) => t === 'database_query' || t === 'read_file',
+    )
+      ? await this.dataSources.list(organizationId, sourceIds)
+      : [];
     const ownFallbacks = Array.isArray(v.fallbackModelIds)
       ? (v.fallbackModelIds as string[])
       : [];
@@ -124,11 +137,11 @@ export class AgentRunnerService {
       label: input.message.replace(/\s+/g, ' ').trim().slice(0, 100),
     });
     const stop = new AbortController();
-    live.signal.addEventListener(
-      'abort',
-      () => stop.abort(live.signal.reason),
-      { once: true },
-    );
+    for (const signal of [live.signal, input.abortSignal])
+      signal?.addEventListener('abort', () => stop.abort(signal.reason), {
+        once: true,
+      });
+    if (input.abortSignal?.aborted) stop.abort(input.abortSignal.reason);
     const timer = v.maxRuntimeSec
       ? setTimeout(
           () =>
@@ -157,9 +170,26 @@ export class AgentRunnerService {
               'then answer and cite the sources you used. End with a "Sources" list giving the full URL of each source. ' +
               'Never invent sources, URLs or statistics.'
             : '') +
-          (tools.some((t) => t === 'send_email' || t === 'http_request')
-            ? " Sending email and changing data through http_request need a person's approval: when a tool says it is waiting for approval, " +
-              'tell the user plainly that it is waiting in the Control Center and has not happened yet.'
+          (tools.some((t) =>
+            [
+              'send_email',
+              'http_request',
+              'database_query',
+              'read_file',
+            ].includes(t),
+          )
+            ? " Some actions (sending email, changing data through http_request, and everything when the agent's policy says so) need a person's approval: " +
+              'when a tool says it is waiting for approval, tell the user plainly that it is waiting in the Control Center and has not happened yet.'
+            : '') +
+          (sources.length
+            ? ' Company data you may read (read-only): ' +
+              sources
+                .map(
+                  (s) =>
+                    `${s.name} (${s.type}${s.description ? `: ${s.description}` : ''})`,
+                )
+                .join('; ') +
+              '. Answer from the data and say which source it came from; never guess values.'
             : '') +
           (tools.includes('create_image')
             ? ' When asked to create, draw or render a picture, call create_image with a detailed prompt; the image is attached to your reply.'
@@ -183,6 +213,10 @@ export class AgentRunnerService {
         onActivity: live.setActivity,
         limits: { maxCostUsd: v.maxCostUsd, maxSteps: v.maxSteps },
         actionContext: {
+          policy: policyOf(v),
+          sources,
+          resolveSource: (name) =>
+            this.dataSources.resolve(organizationId, name, sourceIds),
           requestApproval: (r) =>
             this.approvals.request({
               ...r,
@@ -191,6 +225,10 @@ export class AgentRunnerService {
               agentName: a.name,
               userId,
               source: input.source,
+              ...(input.workflow && {
+                workflowRunId: input.workflow.runId,
+                stepId: input.workflow.stepId,
+              }),
             }),
         },
       });

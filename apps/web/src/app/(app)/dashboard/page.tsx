@@ -2,20 +2,22 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ListTodo, MessageSquare } from "lucide-react";
+import { AlertTriangle, Hand, ListTodo, MessageSquare } from "lucide-react";
 import { MODULES } from "@/lib/modules";
 import { api } from "@/lib/api";
 import { useSession } from "@/components/session";
-import { PRIORITY_STYLE, TASK_STATUS_STYLE, timeAgo, type ConversationSummary, type TaskSummary } from "@/lib/types";
+import { PRIORITY_STYLE, TASK_STATUS_STYLE, timeAgo, type ControlStatus, type ConversationSummary, type TaskSummary } from "@/lib/types";
 
 export default function Dashboard() {
   const { user } = useSession();
   const [chats, setChats] = useState<ConversationSummary[] | null>(null);
   const [tasks, setTasks] = useState<TaskSummary | null>(null);
+  const [control, setControl] = useState<ControlStatus | null>(null);
 
   useEffect(() => {
     api<ConversationSummary[]>("/conversations?take=8").then(setChats).catch(() => setChats([]));
     api<TaskSummary>("/tasks/summary").then(setTasks).catch(() => {});
+    api<ControlStatus>("/control/status").then(setControl).catch(() => {});
   }, []);
 
   return (
@@ -24,6 +26,17 @@ export default function Dashboard() {
         <h1 className="text-2xl font-semibold">Welcome, {user.name.split(" ")[0]}</h1>
         <p className="text-sm text-zinc-500">Your AI workforce control system. Modules unlock as each build phase lands.</p>
       </div>
+
+      {control && (control.pendingApprovals > 0 || control.runs.length > 0) && (
+        <Link href="/control" className="card flex items-center gap-3 hover:border-indigo-300 dark:hover:border-indigo-700">
+          <Hand size={20} className="text-indigo-600" />
+          <div className="text-sm">
+            {control.pendingApprovals > 0 && <p className="font-medium text-red-600 dark:text-red-400">{control.pendingApprovals} action{control.pendingApprovals > 1 ? "s" : ""} waiting for your approval</p>}
+            {control.runs.length > 0 && <p className="text-zinc-500">{control.runs.length} agent{control.runs.length > 1 ? "s" : ""} working right now</p>}
+          </div>
+          <span className="btn-ghost ml-auto">Open Control Center</span>
+        </Link>
+      )}
 
       {tasks && (
         <section className="card">

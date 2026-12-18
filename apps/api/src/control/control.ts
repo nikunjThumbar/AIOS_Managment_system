@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Injectable,
+  Logger,
   NotFoundException,
   Param,
   Post,
@@ -16,13 +17,19 @@ import { AuditService } from '../audit/audit.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
 import {
   actionSchemas,
+  checkPolicy,
   executeAction,
+  idsOf,
+  policyOf,
   riskOf,
   summarize,
   type ActionName,
   type Risk,
 } from '../tools/action-tools.js';
 import { RunRegistry } from './runs.js';
+import { DataSourceService } from './data-sources.js';
+import nodemailer from 'nodemailer';
+import type { Approval } from '../generated/prisma/client.js';
 
 export const APPROVAL_STATUSES = [
   'PENDING',
@@ -35,10 +42,61 @@ export const APPROVAL_STATUSES = [
 /** Risky actions agents asked for, waiting for a person. Approving one carries it out. */
 @Injectable()
 export class ApprovalService {
+  private readonly listeners: ((a: Approval) => void)[] = [];
+
+  /** Called after every decision, once the outcome is stored (workflows continue from here). */
+  onDecided(fn: (a: Approval) => void) {
+    this.listeners.push(fn);
+  }
+
+  private decided(a: Approval) {
+    for (const fn of this.listeners) fn(a);
+    return a;
+  }
+
+  private readonly log = new Logger('Approvals');
+
   constructor(
     private readonly db: PrismaService,
     private readonly audit: AuditService,
+    private readonly sources: DataSourceService,
   ) {}
+
+  /** The agent's current policy and data sources, used to re-check a request when a person edits and approves it. */
+  private async policyFor(agentId: string) {
+    const agent = await this.db.agent.findUnique({
+      where: { id: agentId },
+      select: { currentVersionId: true },
+    });
+    const v = agent?.currentVersionId
+      ? await this.db.agentVersion.findUnique({
+          where: { id: agent.currentVersionId },
+        })
+      : null;
+    return { policy: policyOf(v), sourceIds: idsOf(v?.dataSourceIds) };
+  }
+
+  /** Tells the organization's owners and admins by email (when an email server is set up) that something waits for them. */
+  private async notify(
+    organizationId: string,
+    agentName: string,
+    summary: string,
+  ) {
+    const smtp = process.env.SMTP_URL;
+    if (!smtp) return;
+    const admins = await this.db.membership.findMany({
+      where: { organizationId, role: { in: ['OWNER', 'ADMIN'] } },
+      include: { user: { select: { email: true } } },
+    });
+    if (!admins.length) return;
+    const link = `${process.env.WEB_ORIGIN ?? 'http://localhost:3000'}/control`;
+    await nodemailer.createTransport(smtp).sendMail({
+      from: process.env.SMTP_FROM || 'AIOS <no-reply@localhost>',
+      to: admins.map((m) => m.user.email).join(','),
+      subject: `AIOS: approval needed. ${summary}`.slice(0, 150),
+      text: `${agentName} is waiting for a decision:\n\n${summary}\n\nApprove, edit or reject it in the Control Center: ${link}`,
+    });
+  }
 
   async request(r: {
     organizationId: string;
@@ -50,10 +108,17 @@ export class ApprovalService {
     risk: Risk;
     input: Record<string, unknown>;
     summary: string;
+    workflowRunId?: string;
+    stepId?: string;
   }) {
     const a = await this.db.approval.create({
       data: { ...r, input: r.input as object },
     });
+    this.notify(r.organizationId, r.agentName, r.summary).catch((e) =>
+      this.log.warn(
+        `Could not send the approval notification: ${(e as Error).message}`,
+      ),
+    );
     await this.audit.log({
       organizationId: r.organizationId,
       actorType: 'AGENT',
@@ -93,6 +158,13 @@ export class ApprovalService {
         `The request is not valid: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`,
       );
     const input = parsed.data as Record<string, unknown>;
+    // An edited request must still respect the agent's policy.
+    const { policy, sourceIds } = await this.policyFor(a.agentId);
+    try {
+      checkPolicy(tool, input, policy);
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
     // Claim it first, so a double click cannot run it twice.
     const claimed = await this.db.approval.updateMany({
       where: { id, status: 'PENDING' },
@@ -103,7 +175,7 @@ export class ApprovalService {
         note,
         input: input as object,
         summary: summarize(tool, input),
-        risk: riskOf(tool, input),
+        risk: riskOf(tool, input, true),
       },
     });
     if (!claimed.count) throw new ConflictException('Already decided');
@@ -112,7 +184,9 @@ export class ApprovalService {
     let result: unknown = null;
     let error: string | null = null;
     try {
-      result = await executeAction(tool, input);
+      result = await executeAction(tool, input, (n) =>
+        this.sources.resolve(a.organizationId, n, sourceIds),
+      );
     } catch (e) {
       status = 'FAILED';
       error = (e as Error).message;
@@ -130,7 +204,7 @@ export class ApprovalService {
       entityId: id,
       meta: { tool, edited: !!edited, outcome: status, error },
     });
-    return done;
+    return this.decided(done);
   }
 
   async reject(auth: AuthContext, id: string, note?: string) {
@@ -153,7 +227,7 @@ export class ApprovalService {
       entityId: id,
       meta: { note },
     });
-    return done;
+    return this.decided(done);
   }
 }
 

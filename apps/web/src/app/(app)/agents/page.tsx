@@ -8,7 +8,7 @@ import { api, hasRole } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { Empty, ErrorBox, Notice, PageHeader } from "@/components/ui";
 import { AgentConfigFields, readConfig } from "@/components/agent-config-form";
-import { AGENT_TEMPLATES, STATUS_STYLE, type Agent, type AiModel } from "@/lib/types";
+import { AGENT_TEMPLATES, STATUS_STYLE, type Agent, type AiModel, type DataSource } from "@/lib/types";
 
 export default function AgentsPage() {
   const me = useSession();
@@ -16,13 +16,14 @@ export default function AgentsPage() {
   const canEdit = hasRole(me.role, "OPERATOR");
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [models, setModels] = useState<AiModel[]>([]);
+  const [dataSources, setDataSources] = useState<DataSource[]>([]);
   const [creating, setCreating] = useState(false);
   const [template, setTemplate] = useState(-1);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([api<Agent[]>("/agents"), api<AiModel[]>("/models")])
-      .then(([a, m]) => { setAgents(a); setModels(m); })
+    Promise.all([api<Agent[]>("/agents"), api<AiModel[]>("/models"), api<DataSource[]>("/data-sources")])
+      .then(([a, m, d]) => { setAgents(a); setModels(m); setDataSources(d); })
       .catch((e: Error) => setError(e.message));
   }, []);
 
@@ -90,7 +91,7 @@ export default function AgentsPage() {
             <div><label className="label" htmlFor="role">Role</label><input className="input" id="role" name="role" required minLength={2} defaultValue={t?.role} placeholder="e.g. a research specialist" /></div>
           </div>
           <div><label className="label" htmlFor="description">Description (optional)</label><input className="input" id="description" name="description" /></div>
-          <AgentConfigFields models={models} defaults={{ instructions: t?.instructions, tools: t?.tools }} />
+          <AgentConfigFields models={models} dataSources={dataSources} defaults={{ instructions: t?.instructions, tools: t?.tools }} />
           <div className="flex justify-end"><button className="btn">Create agent (as Draft)</button></div>
         </form>
       )}

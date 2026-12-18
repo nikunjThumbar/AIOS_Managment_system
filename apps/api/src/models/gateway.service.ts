@@ -290,7 +290,7 @@ export class GatewayService {
     req: GenerateRequest,
     trace: ResearchTrace,
   ) {
-    const wait = /^mock:wait (\d+)$/.exec(message.trim());
+    const wait = /mock:wait (\d+)/.exec(message);
     if (wait) {
       const signal = req.abortSignal;
       await new Promise<void>((resolve, reject) => {
@@ -303,8 +303,24 @@ export class GatewayService {
       });
       return `[mock] waited ${wait[1]}s`;
     }
-    const call = /^mock:call (\w+) (\{.*\})$/s.exec(message.trim());
-    if (!call) return null;
+    // The command may sit inside a longer message (workflow steps wrap it), so find it and read its JSON.
+    const head = /mock:call (\w+) (?=\{)/.exec(message);
+    if (!head) return null;
+    const rest = message.slice(head.index + head[0].length);
+    let args: unknown;
+    for (
+      let end = rest.lastIndexOf('}');
+      end >= 0 && args === undefined;
+      end = rest.lastIndexOf('}', end - 1)
+    ) {
+      try {
+        args = JSON.parse(rest.slice(0, end + 1));
+      } catch {
+        /* try a shorter slice */
+      }
+    }
+    if (args === undefined) return '[mock] could not read the tool arguments';
+    const call = [head[0], head[1]];
     const set: ToolSet = {
       ...buildResearchTools(tools, trace),
       ...(req.actionContext &&
@@ -313,10 +329,13 @@ export class GatewayService {
     const t = set[call[1]];
     if (!t?.execute)
       return `[mock] tool ${call[1]} is not available to this agent`;
-    const out = await t.execute(JSON.parse(call[2]), {
-      toolCallId: 'mock',
-      messages: [],
-    } as never);
+    const out = await t.execute(
+      args as never,
+      {
+        toolCallId: 'mock',
+        messages: [],
+      } as never,
+    );
     return `[mock] ${call[1]} → ${JSON.stringify(out)}`;
   }
 

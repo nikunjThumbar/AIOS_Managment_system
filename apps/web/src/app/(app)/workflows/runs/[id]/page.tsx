@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Circle, CircleSlash, Globe, Loader2, Square, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Circle, CircleSlash, Globe, Hand, Loader2, Pause, Pencil, Play, Square, XCircle } from "lucide-react";
 import { api, hasRole } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { Empty, ErrorBox, Notice } from "@/components/ui";
@@ -23,12 +23,13 @@ export default function WorkflowRunPage() {
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
   const load = useCallback(() => api<WorkflowRun>(`/workflow-runs/${id}`).then(setRun), [id]);
   useEffect(() => { load().catch((e: Error) => setError(e.message)); }, [load]);
 
   // Refresh every 2 seconds while the team is working.
-  const live = run?.status === "RUNNING";
+  const live = run?.status === "RUNNING" || run?.status === "WAITING";
   useEffect(() => {
     if (!live) return;
     const t = setInterval(() => load().catch(() => {}), 2000);
@@ -41,11 +42,26 @@ export default function WorkflowRunPage() {
   const isOpen = (i: number) => open.has(i) || (run.status === "DONE" && i === run.steps.length - 1);
   const toggle = (i: number) => setOpen((prev) => { const n = new Set(prev); if (n.has(i)) n.delete(i); else n.add(i); return n; });
 
-  async function cancel() {
+  const canAct = hasRole(me.role, "OPERATOR");
+  const stoppable = run.status === "RUNNING" || run.status === "PAUSED" || run.status === "WAITING";
+  const editable = run.status === "PAUSED" || run.status === "WAITING";
+
+  async function post(action: "cancel" | "pause" | "resume", done: string) {
     setError(""); setNotice("");
     try {
-      const r = await api<{ note: string }>(`/workflow-runs/${id}/cancel`, { method: "POST" });
-      setNotice(r.note);
+      await api(`/workflow-runs/${id}/${action}`, { method: "POST" });
+      setNotice(done);
+      await load();
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    setError("");
+    try {
+      await api(`/workflow-runs/${id}/steps/${editing.id}`, { method: "PATCH", json: { output: editing.text } });
+      setEditing(null);
+      setNotice("Saved. The next steps will build on your edited text.");
       await load();
     } catch (e) { setError((e as Error).message); }
   }
@@ -61,9 +77,19 @@ export default function WorkflowRunPage() {
             {duration(run.createdAt, run.finishedAt) && ` · took ${duration(run.createdAt, run.finishedAt)}`}
           </p>
         </div>
-        {live && hasRole(me.role, "OPERATOR") && !run.cancelRequested && <button className="btn-ghost text-red-600" onClick={cancel}><Square size={14} /> Cancel run</button>}
-        {live && run.cancelRequested && <span className="text-sm text-zinc-500">Stopping after the current step…</span>}
+        <div className="flex items-center gap-1">
+          {run.status === "RUNNING" && canAct && <button className="btn-ghost" onClick={() => post("pause", "Pausing: the step working now is stopped and runs again on Resume.")}><Pause size={14} /> Pause</button>}
+          {run.status === "PAUSED" && canAct && <button className="btn" onClick={() => post("resume", "Resumed.")}><Play size={14} /> Resume</button>}
+          {run.status === "WAITING" && <Link href="/control" className="btn"><Hand size={14} /> Decide in Control Center</Link>}
+          {stoppable && canAct && !run.cancelRequested && <button className="btn-ghost text-red-600" onClick={() => post("cancel", "Cancelling.")}><Square size={14} /> Cancel run</button>}
+          {run.status === "RUNNING" && run.cancelRequested && <span className="text-sm text-zinc-500">Stopping after the current step…</span>}
+        </div>
       </div>
+      {run.pausedReason && (run.status === "PAUSED" || run.status === "WAITING") && (
+        <p className={`rounded-lg px-3 py-2 text-sm ${run.status === "WAITING" ? "bg-orange-50 text-orange-800 dark:bg-orange-950 dark:text-orange-200" : "bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200"}`}>
+          {run.pausedReason}{editable && " You can edit a finished step's work below before it continues."}
+        </p>
+      )}
       <ErrorBox error={error} />
       <Notice text={notice} />
       {run.error && <ErrorBox error={run.error} />}
@@ -93,7 +119,23 @@ export default function WorkflowRunPage() {
                     {s.instruction && <p className="text-xs text-zinc-500"><b>Job:</b> {s.instruction}</p>}
                     {s.status === "RUNNING" && <p className="text-zinc-500">This agent is working on its part. The page updates by itself.</p>}
                     {s.error && <ErrorBox error={s.error} />}
-                    {s.output && <p className="whitespace-pre-wrap">{s.output}</p>}
+                    {editing && editing.id === s.id ? (
+                      <div className="space-y-2">
+                        <textarea className="input min-h-48 text-sm" value={editing.text} onChange={(e) => setEditing({ id: editing.id, text: e.target.value })} aria-label="Edit this step's work" />
+                        <div className="flex justify-end gap-2">
+                          <button className="btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+                          <button className="btn" onClick={saveEdit} disabled={!editing.text.trim()}>Save edit</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {s.output && <p className="whitespace-pre-wrap">{s.output}</p>}
+                        {s.meta?.editedByPerson && <p className="text-xs text-sky-600">Edited by a person</p>}
+                        {editable && canAct && s.status === "DONE" && s.id && (
+                          <button className="btn-ghost -ml-3" onClick={() => setEditing({ id: s.id!, text: s.output ?? "" })}><Pencil size={14} /> Edit this step&apos;s work</button>
+                        )}
+                      </>
+                    )}
                     {s.meta?.sources && s.meta.sources.length > 0 && (
                       <div className="border-t border-zinc-200 pt-2 dark:border-zinc-700">
                         <p className="mb-1 flex items-center gap-1 text-xs font-medium text-zinc-500"><Globe size={12} /> Sources</p>

@@ -15,7 +15,8 @@ export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "RETIRED";
 export interface AgentVersion {
   id: string; version: number; instructions: string; aiModelId: string; temperature: number | null;
   maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; tools: string[] | null; fallbackModelIds: string[] | null; changeNote: string | null;
-  maxCostUsd: number | null; maxSteps: number | null; maxRuntimeSec: number | null; createdAt: string; aiModel: { id: string; displayName: string };
+  maxCostUsd: number | null; maxSteps: number | null; maxRuntimeSec: number | null;
+  allowedEmailDomains: string[] | null; allowedApiHosts: string[] | null; approveAllActions: boolean; dataSourceIds: string[] | null; createdAt: string; aiModel: { id: string; displayName: string };
 }
 
 export interface Agent {
@@ -55,6 +56,7 @@ export const AGENT_TEMPLATES = [
 export interface Source { url: string; title?: string }
 
 export interface CallMeta {
+  editedByPerson?: boolean;
   model: string; version: number; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number;
   sources?: Source[];
   steps?: ResearchStep[];
@@ -72,6 +74,8 @@ export const AGENT_TOOLS: { name: string; label: string; hint: string; risk: Ris
   { name: "wikipedia", label: "Wikipedia", risk: "low", hint: "Background facts, definitions and history" },
   { name: "create_image", label: "Create images", risk: "medium", hint: "Draw pictures with Pollinations.ai (prompts are sent to that service)" },
   { name: "http_request", label: "Call web APIs", risk: "medium", hint: "GET runs at once; POST, PUT, PATCH and DELETE wait for approval in the Control Center" },
+  { name: "database_query", label: "Query company databases", risk: "medium", hint: "Read-only SELECT queries on the data sources you give the agent (Security page); up to 100 rows" },
+  { name: "read_file", label: "Read company files", risk: "medium", hint: "List a folder and read text files from the folder data sources you give the agent. Secret files are never readable" },
   { name: "send_email", label: "Send email", risk: "high", hint: "Every email waits for approval (and can be edited) in the Control Center. Needs SMTP_URL in apps/api/.env" },
 ];
 
@@ -89,6 +93,10 @@ export interface Approval {
 
 export interface LiveRun {
   id: string; agentId: string; agentName: string; source: string; label: string; startedAt: number; activity: string; steps: number;
+}
+
+export interface DataSource {
+  id: string; name: string; description: string | null; type: "sqlite" | "postgres" | "folder"; path: string | null; hasSecret: boolean; enabled: boolean; createdAt: string;
 }
 
 export interface ControlStatus { halted: boolean; haltedAt: string | null; pendingApprovals: number; runs: LiveRun[] }
@@ -164,7 +172,7 @@ export interface Workflow {
   id: string; name: string; description: string | null; steps: WorkflowStep[]; updatedAt: string; _count?: { runs: number };
 }
 
-export type RunStatus = "RUNNING" | "DONE" | "FAILED" | "CANCELLED";
+export type RunStatus = "RUNNING" | "PAUSED" | "WAITING" | "DONE" | "FAILED" | "CANCELLED";
 export type StepStatus = "PENDING" | "RUNNING" | "DONE" | "FAILED" | "SKIPPED";
 
 export interface WorkflowRunStep {
@@ -174,7 +182,7 @@ export interface WorkflowRunStep {
 
 export interface WorkflowRun {
   id: string; name: string; input: string; status: RunStatus; output: string | null; error: string | null;
-  workflowId: string | null; taskId: string | null; cancelRequested: boolean; createdAt: string; finishedAt: string | null;
+  workflowId: string | null; taskId: string | null; cancelRequested: boolean; pausedReason: string | null; createdAt: string; finishedAt: string | null;
   steps: WorkflowRunStep[];
 }
 
@@ -185,4 +193,6 @@ export const STEP_STYLE: Record<StepStatus | RunStatus, string> = {
   FAILED: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
   SKIPPED: "bg-zinc-100 text-zinc-400 line-through dark:bg-zinc-800",
   CANCELLED: "bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300",
+  PAUSED: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
+  WAITING: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300",
 };

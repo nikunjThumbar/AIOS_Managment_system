@@ -1,17 +1,23 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { AGENT_TOOLS, RISK_STYLE, type AiModel } from "@/lib/types";
+import Link from "next/link";
+import { AGENT_TOOLS, RISK_STYLE, type AiModel, type DataSource } from "@/lib/types";
 
 export interface AgentConfig {
   instructions: string; aiModelId: string; temperature?: number; maxOutputTokens?: number; webSearch?: boolean; reasoning?: string; tools?: string[]; fallbackModelIds?: string[];
   maxCostUsd?: number; maxSteps?: number; maxRuntimeSec?: number;
+  allowedEmailDomains?: string[]; allowedApiHosts?: string[]; approveAllActions?: boolean; dataSourceIds?: string[];
 }
+
+/** "example.com, @acme.org, https://api.x.com/v1" → ["example.com", "acme.org", "api.x.com"] */
+const cleanList = (text: string) =>
+  [...new Set(text.split(/[\s,;]+/).map((s) => s.trim().toLowerCase().replace(/^@/, "").replace(/^https?:\/\//, "").replace(/[/?#].*$/, "")).filter(Boolean))];
 
 const NUMBER_FIELDS = ["temperature", "maxOutputTokens", "maxCostUsd", "maxSteps", "maxRuntimeSec"];
 
 /** Shared fields for creating an agent and for saving a new version. */
-export function AgentConfigFields({ models, defaults }: { models: AiModel[]; defaults?: Partial<AgentConfig> }) {
+export function AgentConfigFields({ models, dataSources = [], defaults }: { models: AiModel[]; dataSources?: DataSource[]; defaults?: Partial<AgentConfig> }) {
   const usable = models.filter((m) => m.enabled && m.provider.enabled);
   return (
     <>
@@ -77,6 +83,40 @@ export function AgentConfigFields({ models, defaults }: { models: AiModel[]; def
         </label>
         <p className="text-xs text-zinc-500">The model must support tool calling (Gemini, OpenAI, Claude and most custom APIs do).</p>
       </fieldset>
+      <fieldset className="space-y-2">
+        <legend className="label">Policy: what this agent may touch</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="allowedEmailDomains">Email only to these domains</label>
+            <input className="input" id="allowedEmailDomains" name="allowedEmailDomains" defaultValue={defaults?.allowedEmailDomains?.join(", ") ?? ""} placeholder="Any domain. e.g. mycompany.com, partner.org" />
+          </div>
+          <div>
+            <label className="label" htmlFor="allowedApiHosts">Call only these API hosts</label>
+            <input className="input" id="allowedApiHosts" name="allowedApiHosts" defaultValue={defaults?.allowedApiHosts?.join(", ") ?? ""} placeholder="Any public host. e.g. api.stripe.com" />
+          </div>
+        </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="approveAllActions" defaultChecked={defaults?.approveAllActions} className="mt-0.5" />
+          <span>
+            <span className="font-medium">Approve everything</span>
+            <span className="block text-xs text-zinc-500">API calls, database queries and file reads also wait for a person in the Control Center, not only emails and data changes.</span>
+          </span>
+        </label>
+        <div>
+          <p className="text-sm font-medium">Company data this agent may read</p>
+          {dataSources.length === 0 ? (
+            <p className="text-xs text-zinc-500">No data sources yet. An admin can add databases and folders on the <Link href="/security" className="underline">Security page</Link>.</p>
+          ) : (
+            dataSources.filter((d) => d.enabled).map((d) => (
+              <label key={d.id} className="flex items-start gap-2 py-0.5 text-sm">
+                <input type="checkbox" name="dataSourceIds" value={d.id} defaultChecked={defaults?.dataSourceIds?.includes(d.id)} className="mt-0.5" />
+                <span><span className="font-medium">{d.name}</span> <span className="badge">{d.type}</span>{d.description && <span className="block text-xs text-zinc-500">{d.description}</span>}</span>
+              </label>
+            ))
+          )}
+          <p className="text-xs text-zinc-500">Also tick the matching tool above (Query company databases or Read company files).</p>
+        </div>
+      </fieldset>
       <fieldset>
         <legend className="label">Limits (leave blank for no limit)</legend>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -106,11 +146,16 @@ export function readConfig(e: FormEvent<HTMLFormElement>) {
   // Unchecked boxes are absent from FormData, so read the checkboxes explicitly.
   if (e.currentTarget.elements.namedItem("webSearch")) out.webSearch = form.get("webSearch") === "on";
   if (e.currentTarget.elements.namedItem("tools")) out.tools = form.getAll("tools").map(String);
+  if (e.currentTarget.elements.namedItem("approveAllActions")) out.approveAllActions = form.get("approveAllActions") === "on";
+  // Lists are always sent (even empty), so clearing a field removes the restriction in the new version.
+  for (const key of ["allowedEmailDomains", "allowedApiHosts"])
+    if (e.currentTarget.elements.namedItem(key)) out[key] = cleanList(String(form.get(key) ?? ""));
+  out.dataSourceIds = form.getAll("dataSourceIds").map(String);
   // Backup models: keep the chosen ones, in order, without blanks or repeats.
   if (e.currentTarget.elements.namedItem("fallbackModelIds"))
     out.fallbackModelIds = [...new Set(form.getAll("fallbackModelIds").map(String).filter(Boolean))];
   for (const [k, v] of form) {
-    if (v === "" || k === "webSearch" || k === "tools" || k === "fallbackModelIds") continue;
+    if (v === "" || ["webSearch", "tools", "fallbackModelIds", "approveAllActions", "allowedEmailDomains", "allowedApiHosts", "dataSourceIds"].includes(k)) continue;
     out[k] = NUMBER_FIELDS.includes(k) ? Number(v) : String(v);
   }
   return out;
