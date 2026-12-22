@@ -18,6 +18,7 @@ import {
   MemoryService,
 } from '../knowledge/memory.service.js';
 import { RunRegistry, RunStopped } from '../control/runs.js';
+import { MonitoringService } from '../monitoring/monitoring.service.js';
 import { ApprovalService } from '../control/control.js';
 
 /** Most recent messages sent to the model as context. */
@@ -61,6 +62,7 @@ export class AgentRunnerService {
     private readonly dataSources: DataSourceService,
     private readonly knowledge: KnowledgeService,
     private readonly memory: MemoryService,
+    private readonly monitoring: MonitoringService,
   ) {}
 
   async run(input: RunAgentInput) {
@@ -73,12 +75,19 @@ export class AgentRunnerService {
       throw new ConflictException(`Agent is ${a.status.toLowerCase()}`);
     const org = await this.db.organization.findUnique({
       where: { id: organizationId },
-      select: { haltedAt: true },
+      select: { haltedAt: true, hardBudgetStop: true },
     });
     if (org?.haltedAt)
       throw new ConflictException(
         'All agents are stopped (kill switch). An admin can resume them in the Control Center.',
       );
+    if (org?.hardBudgetStop) {
+      const b = await this.monitoring.budget(organizationId);
+      if (b.budgetUsd && b.spentUsd >= b.budgetUsd)
+        throw new ConflictException(
+          `The monthly budget ($${b.budgetUsd.toFixed(2)}) is used up and the hard stop is on. An admin can raise the budget or turn the stop off on the Cost page.`,
+        );
+    }
     const v = await this.db.agentVersion.findFirst({
       where: { id: input.versionId ?? a.currentVersionId ?? '', agentId },
     });

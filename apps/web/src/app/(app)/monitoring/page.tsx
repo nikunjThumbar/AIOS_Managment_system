@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "@/lib/api";
@@ -61,6 +62,7 @@ export default function MonitoringPage() {
         </select>
       </PageHeader>
       <ErrorBox error={error} />
+      <Link href="/evaluations" className="card flex items-center justify-between !p-3 text-sm hover:border-indigo-300 dark:hover:border-indigo-700"><span><span className="font-medium">Test sets &amp; AI-judge evaluations</span><span className="block text-xs text-zinc-500">Check an agent against saved questions after every change, and see what got worse.</span></span><span className="btn-ghost">Open</span></Link>
       <AlertList />
       {stats && (
         <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">

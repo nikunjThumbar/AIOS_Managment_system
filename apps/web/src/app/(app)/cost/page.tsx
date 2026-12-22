@@ -57,7 +57,7 @@ export default function CostPage() {
     const raw = String(new FormData(e.currentTarget).get("budget") ?? "").trim();
     setError("");
     try {
-      setBudget(await api<Budget>("/cost/budget", { method: "PUT", json: { monthlyBudgetUsd: raw === "" ? null : Number(raw) } }));
+      setBudget(await api<Budget>("/cost/budget", { method: "PUT", json: { monthlyBudgetUsd: raw === "" ? null : Number(raw), hardStop: new FormData(e.currentTarget).get("hardStop") === "on" } }));
     } catch (err) {
       setError((err as Error).message);
     }
@@ -91,7 +91,7 @@ export default function CostPage() {
           <div className="grid gap-4 sm:grid-cols-3">
             <div><p className="text-xs text-zinc-500">Spent so far</p><p className="text-2xl font-semibold">{usd(budget.spentUsd)}</p></div>
             <div><p className="text-xs text-zinc-500">Forecast for month end</p><p className={`text-2xl font-semibold ${budget.budgetUsd && budget.forecastUsd > budget.budgetUsd ? "text-amber-600" : ""}`}>{usd(budget.forecastUsd)}</p></div>
-            <div><p className="text-xs text-zinc-500">Budget</p><p className="text-2xl font-semibold">{budget.budgetUsd ? usd(budget.budgetUsd) : "not set"}</p></div>
+            <div><p className="text-xs text-zinc-500">Budget</p><p className="text-2xl font-semibold">{budget.budgetUsd ? usd(budget.budgetUsd) : "not set"}</p>{budget.hardStop && <p className="text-xs text-red-600">hard stop on</p>}</div>
           </div>
           {budget.budgetUsd && (
             <div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800" role="progressbar" aria-valuenow={Math.round(budget.usedPercent ?? 0)} aria-valuemin={0} aria-valuemax={100}>
@@ -102,8 +102,9 @@ export default function CostPage() {
             <form onSubmit={saveBudget} className="flex flex-wrap items-center gap-2" key={budget.budgetUsd ?? "none"}>
               <label htmlFor="budget" className="text-sm">Monthly budget ($)</label>
               <input id="budget" name="budget" className="input w-36" type="number" min={0.01} step="any" defaultValue={budget.budgetUsd ?? ""} placeholder="No budget" />
+              <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" name="hardStop" defaultChecked={budget.hardStop} /> Stop all agents when the budget is used up</label>
               <button className="btn">Save</button>
-              <span className="text-xs text-zinc-500">You are warned at 80%, at 100%, and when the forecast passes the budget. Leave empty to remove it. Warnings only: agents are not stopped.</span>
+              <span className="basis-full text-xs text-zinc-500">You are warned at 80%, at 100%, and when the forecast passes the budget. With the stop ticked, agents also refuse new runs once the budget is spent (until you raise it or untick). Leave the amount empty to remove the budget.</span>
             </form>
           ) : <p className="text-xs text-zinc-500">An administrator sets the budget.</p>}
         </section>

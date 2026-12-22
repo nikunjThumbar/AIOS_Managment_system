@@ -13,43 +13,47 @@ datasource db {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  email        String       @unique
-  name         String
-  passwordHash String
+  id                String       @id @default(cuid())
+  email             String       @unique
+  name              String
+  passwordHash      String
   /// Sessions started before this moment stop working (set when the password changes or is reset).
   passwordChangedAt DateTime?
-  createdAt    DateTime     @default(now())
-  memberships  Membership[]
-  apiTokens    ApiToken[]
+  createdAt         DateTime     @default(now())
+  memberships       Membership[]
+  apiTokens         ApiToken[]
 }
 
 model Organization {
-  id          String       @id @default(cuid())
-  name        String
-  slug        String       @unique
-  createdAt   DateTime     @default(now())
+  id                   String                @id @default(cuid())
+  name                 String
+  slug                 String                @unique
+  createdAt            DateTime              @default(now())
   /// Kill switch: while set, no agent may start a run.
-  haltedAt    DateTime?
-  haltedById  String?
+  haltedAt             DateTime?
+  haltedById           String?
   /// Monthly spending budget in USD (null = none). Alerts at 80% and 100%.
-  monthlyBudgetUsd Float?
-  approvals   Approval[]
-  dataSources DataSource[]
-  apiTokens   ApiToken[]
-  memberships Membership[]
-  auditLogs   AuditLog[]
-  providers   Provider[]
-  aiModels    AiModel[]
-  agents      Agent[]
-  modelCalls  ModelCall[]
-  conversations Conversation[]
-  tasks       Task[]
-  workflows   Workflow[]
-  workflowRuns WorkflowRun[]
-  attachments Attachment[]
+  monthlyBudgetUsd     Float?
+  /// When true, agents stop starting runs once the month's budget is used up.
+  hardBudgetStop       Boolean               @default(false)
+  testSets             TestSet[]
+  evalRuns             EvalRun[]
+  approvals            Approval[]
+  dataSources          DataSource[]
+  apiTokens            ApiToken[]
+  memberships          Membership[]
+  auditLogs            AuditLog[]
+  providers            Provider[]
+  aiModels             AiModel[]
+  agents               Agent[]
+  modelCalls           ModelCall[]
+  conversations        Conversation[]
+  tasks                Task[]
+  workflows            Workflow[]
+  workflowRuns         WorkflowRun[]
+  attachments          Attachment[]
   knowledgeCollections KnowledgeCollection[]
-  memoryItems MemoryItem[]
+  memoryItems          MemoryItem[]
 }
 
 model Membership {
@@ -98,24 +102,24 @@ model Provider {
 }
 
 model AiModel {
-  id              String         @id @default(cuid())
-  organizationId  String
-  providerId      String
-  modelId         String // the provider's own id, e.g. "llama3.2" or "gemini-2.5-flash"
-  displayName     String
-  inputPricePerM  Float          @default(0) // USD per 1M input tokens
-  outputPricePerM Float          @default(0)
-  contextWindow   Int?
-  supportsTools   Boolean        @default(false)
-  supportsVision  Boolean        @default(false)
-  supportsImageOutput Boolean    @default(false) // can create or edit images (e.g. Gemini image models)
-  tier            String? // fast | balanced | strong: used by the task router to pick a model
-  enabled         Boolean        @default(true)
-  createdAt       DateTime       @default(now())
-  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  provider        Provider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  agentVersions   AgentVersion[]
-  calls           ModelCall[]
+  id                  String         @id @default(cuid())
+  organizationId      String
+  providerId          String
+  modelId             String // the provider's own id, e.g. "llama3.2" or "gemini-2.5-flash"
+  displayName         String
+  inputPricePerM      Float          @default(0) // USD per 1M input tokens
+  outputPricePerM     Float          @default(0)
+  contextWindow       Int?
+  supportsTools       Boolean        @default(false)
+  supportsVision      Boolean        @default(false)
+  supportsImageOutput Boolean        @default(false) // can create or edit images (e.g. Gemini image models)
+  tier                String? // fast | balanced | strong: used by the task router to pick a model
+  enabled             Boolean        @default(true)
+  createdAt           DateTime       @default(now())
+  organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider            Provider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  agentVersions       AgentVersion[]
+  calls               ModelCall[]
 
   @@unique([providerId, modelId])
 }
@@ -138,36 +142,37 @@ model Agent {
   versions         AgentVersion[]
   calls            ModelCall[]
   conversations    Conversation[]
+  testSets         TestSet[]
   tasks            Task[]
 }
 
 // Immutable snapshot of an agent's configuration.
 model AgentVersion {
-  id              String      @id @default(cuid())
-  agentId         String
-  version         Int
-  instructions    String
-  aiModelId       String
-  temperature     Float?
-  maxOutputTokens Int?
-  webSearch       Boolean     @default(false) // live Google Search grounding (Gemini models)
-  reasoning       String? // low | medium | high; null = model default (applied to Gemini thinking models)
-  tools           Json? // AIOS tools the agent may call, e.g. ["web_search","read_page","wikipedia"]
-  fallbackModelIds Json? // backup AiModel ids, tried in order when the main model fails
-  maxCostUsd      Float? // policy: stop a run once it has cost this much
-  maxSteps        Int? // policy: most model/tool round trips in one run
-  maxRuntimeSec   Int? // policy: stop a run after this many seconds
-  allowedEmailDomains Json? // policy: send_email only to these domains; null/empty = any
-  allowedApiHosts Json? // policy: http_request only to these hosts (and their subdomains); null/empty = any public host
-  approveAllActions Boolean   @default(false) // policy: API calls, database queries and file reads also wait for approval
-  dataSourceIds   Json? // policy: data sources the agent may read
+  id                     String      @id @default(cuid())
+  agentId                String
+  version                Int
+  instructions           String
+  aiModelId              String
+  temperature            Float?
+  maxOutputTokens        Int?
+  webSearch              Boolean     @default(false) // live Google Search grounding (Gemini models)
+  reasoning              String? // low | medium | high; null = model default (applied to Gemini thinking models)
+  tools                  Json? // AIOS tools the agent may call, e.g. ["web_search","read_page","wikipedia"]
+  fallbackModelIds       Json? // backup AiModel ids, tried in order when the main model fails
+  maxCostUsd             Float? // policy: stop a run once it has cost this much
+  maxSteps               Int? // policy: most model/tool round trips in one run
+  maxRuntimeSec          Int? // policy: stop a run after this many seconds
+  allowedEmailDomains    Json? // policy: send_email only to these domains; null/empty = any
+  allowedApiHosts        Json? // policy: http_request only to these hosts (and their subdomains); null/empty = any public host
+  approveAllActions      Boolean     @default(false) // policy: API calls, database queries and file reads also wait for approval
+  dataSourceIds          Json? // policy: data sources the agent may read
   knowledgeCollectionIds Json? // policy: knowledge collections the agent may search
-  changeNote      String?
-  createdById     String
-  createdAt       DateTime    @default(now())
-  agent           Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  aiModel         AiModel     @relation(fields: [aiModelId], references: [id])
-  calls           ModelCall[]
+  changeNote             String?
+  createdById            String
+  createdAt              DateTime    @default(now())
+  agent                  Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  aiModel                AiModel     @relation(fields: [aiModelId], references: [id])
+  calls                  ModelCall[]
 
   @@unique([agentId, version])
 }
@@ -198,6 +203,75 @@ model ModelCall {
 }
 
 // ---------- Saved chats with agents (private to the user who started them) ----------
+
+/// A saved set of questions for one agent, each with what a good answer must contain.
+model TestSet {
+  id             String       @id @default(cuid())
+  organizationId String
+  agentId        String
+  name           String
+  createdById    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  agent          Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  cases          TestCase[]
+  runs           EvalRun[]
+
+  @@unique([agentId, name])
+}
+
+model TestCase {
+  id          String  @id @default(cuid())
+  testSetId   String
+  position    Int
+  prompt      String
+  expectation String
+  testSet     TestSet @relation(fields: [testSetId], references: [id], onDelete: Cascade)
+
+  @@index([testSetId, position])
+}
+
+/// One run of a test set against one version of the agent, scored by a judge model.
+model EvalRun {
+  id             String       @id @default(cuid())
+  organizationId String
+  testSetId      String
+  versionNumber  Int
+  judgeModelId   String
+  status         String // running | done | failed
+  avgScore       Float?
+  passRate       Float?
+  costUsd        Float        @default(0)
+  error          String?
+  startedById    String
+  startedAt      DateTime     @default(now())
+  finishedAt     DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  testSet        TestSet      @relation(fields: [testSetId], references: [id], onDelete: Cascade)
+  results        EvalResult[]
+
+  @@index([testSetId, startedAt])
+}
+
+model EvalResult {
+  id          String  @id @default(cuid())
+  runId       String
+  caseId      String
+  position    Int
+  prompt      String
+  expectation String
+  answer      String?
+  score       Int? // 1-5 from the judge
+  reason      String?
+  passed      Boolean @default(false)
+  costUsd     Float   @default(0)
+  latencyMs   Int     @default(0)
+  error       String?
+  run         EvalRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, position])
+}
 
 model Conversation {
   id             String                @id @default(cuid())
@@ -279,24 +353,24 @@ model Workflow {
 }
 
 model WorkflowRun {
-  id             String            @id @default(cuid())
-  organizationId String
-  workflowId     String? // null = a team plan the task router made for one task
-  taskId         String?
-  userId         String
-  name           String
-  input          String
-  status         String            @default("RUNNING") // RUNNING | PAUSED | WAITING (for approval) | DONE | FAILED | CANCELLED
-  output         String?
-  error          String?
-  cancelRequested Boolean          @default(false)
-  pauseRequested Boolean           @default(false)
-  pausedReason   String?
-  createdAt      DateTime          @default(now())
-  finishedAt     DateTime?
-  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  workflow       Workflow?         @relation(fields: [workflowId], references: [id], onDelete: SetNull)
-  steps          WorkflowRunStep[]
+  id              String            @id @default(cuid())
+  organizationId  String
+  workflowId      String? // null = a team plan the task router made for one task
+  taskId          String?
+  userId          String
+  name            String
+  input           String
+  status          String            @default("RUNNING") // RUNNING | PAUSED | WAITING (for approval) | DONE | FAILED | CANCELLED
+  output          String?
+  error           String?
+  cancelRequested Boolean           @default(false)
+  pauseRequested  Boolean           @default(false)
+  pausedReason    String?
+  createdAt       DateTime          @default(now())
+  finishedAt      DateTime?
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflow        Workflow?         @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  steps           WorkflowRunStep[]
 
   @@index([organizationId, createdAt])
 }

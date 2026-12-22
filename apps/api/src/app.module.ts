@@ -22,6 +22,8 @@ import {
 } from './attachments/attachments.js';
 import { AgentsController } from './agents/agents.controller.js';
 import { UsageController } from './usage/usage.controller.js';
+import { EvaluationsController } from './evaluations/evaluations.controller.js';
+import { EvaluationService } from './evaluations/evaluations.service.js';
 import { MonitoringController } from './monitoring/monitoring.controller.js';
 import { MonitoringService } from './monitoring/monitoring.service.js';
 import { ConversationsController } from './conversations/conversations.controller.js';
@@ -68,6 +70,7 @@ class HealthController {
     TokensController,
     KnowledgeController,
     MonitoringController,
+    EvaluationsController,
     MemoryController,
     OrgsController,
     ModelsController,
@@ -95,6 +98,7 @@ class HealthController {
     KnowledgeService,
     MemoryService,
     MonitoringService,
+    EvaluationService,
   ],
 })
 export class AppModule {}

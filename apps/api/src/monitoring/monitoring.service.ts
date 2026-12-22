@@ -32,7 +32,7 @@ export class MonitoringService {
     const [org, agg] = await Promise.all([
       this.db.organization.findUniqueOrThrow({
         where: { id: organizationId },
-        select: { monthlyBudgetUsd: true },
+        select: { monthlyBudgetUsd: true, hardBudgetStop: true },
       }),
       this.db.modelCall.aggregate({
         where: { organizationId, createdAt: { gte: start } },
@@ -46,6 +46,7 @@ export class MonitoringService {
     return {
       month: start.toISOString().slice(0, 7),
       budgetUsd: budget,
+      hardStop: org.hardBudgetStop,
       spentUsd: spent,
       forecastUsd: forecast,
       usedPercent: budget ? (spent / budget) * 100 : null,
@@ -53,10 +54,19 @@ export class MonitoringService {
     };
   }
 
-  async setBudget(organizationId: string, value: number | null) {
+  async setBudget(
+    organizationId: string,
+    value: number | null,
+    hardStop?: boolean,
+  ) {
     await this.db.organization.update({
       where: { id: organizationId },
-      data: { monthlyBudgetUsd: value },
+      data: {
+        monthlyBudgetUsd: value,
+        ...(hardStop !== undefined && {
+          hardBudgetStop: hardStop && value !== null,
+        }),
+      },
     });
     return this.budget(organizationId);
   }

@@ -252,13 +252,14 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Roles: viewers read, operators add, reviewers edit/confirm/delete notes, admins delete collections. Everything is in the audit log
 - Limits: 6 MB per file, 500 documents per collection, scanned (picture-only) PDFs and old `.doc` files are refused with a clear reason
 
-### Phase 5 — Monitoring & Cost intelligence (weeks 11–13) · *modules 4, 5 in full* — first part done (2026-12-22)
+### Phase 5 — Monitoring & Cost intelligence (weeks 11–13) · *modules 4, 5 in full* — second part done (2026-12-22)
 - [x] Performance dashboard (Monitoring page): success rate, average and slowest-5% speed, errors, calls and cost per day / agent / model, most common errors
 - [x] Human ratings: thumbs up/down on every agent reply; quality shown per agent
 - [x] Monthly budget (admin), month-end forecast, daily cost chart
 - [x] Alerts (computed live, shown on Dashboard, Cost and Monitoring): budget 80% / 100%, forecast over budget, error spike per agent, quality drop per agent
-- [ ] AI-judge evaluations, test sets and regression runs
-- [ ] Subscription expenses; hard budget limit that stops agents
+- [x] Test sets per agent (questions + what a good answer must contain); background runs through the real agent; AI judge scores 1–5 (pass = 4+); history per set; regressions flagged against the previous run (Evaluations page)
+- [x] Hard budget stop: optional, agents refuse new runs once the monthly budget is spent
+- [ ] Subscription expenses
 - [ ] **Smart model routing** by quality, cost and speed
 - [ ] Alerts by email / push
 

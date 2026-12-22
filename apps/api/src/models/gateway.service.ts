@@ -23,6 +23,7 @@ import {
   type ActionToolContext,
 } from '../tools/action-tools.js';
 import { RunStopped } from '../control/runs.js';
+import { JUDGE_MARK, mockJudge } from '../evaluations/judge.js';
 import {
   buildKnowledgeTools,
   type KnowledgeToolContext,
@@ -82,7 +83,8 @@ export interface GenerateRequest {
   reasoning?: string | null;
   /** AIOS research tools the model may call (web_search, read_page, wikipedia). */
   tools?: string[];
-  source: 'playground' | 'test' | 'workflow' | 'api' | 'task' | 'router';
+  source:
+    'playground' | 'test' | 'workflow' | 'api' | 'task' | 'router' | 'eval';
   /** Aborts the call: the kill switch, a Stop button, or the agent's time limit. */
   abortSignal?: AbortSignal;
   /** Reports progress to the live run view. */
@@ -369,6 +371,17 @@ export class GatewayService {
       const last =
         [...req.messages].reverse().find((m) => m.role === 'user')?.content ??
         '';
+      if (req.system?.includes(JUDGE_MARK)) {
+        const text = mockJudge(last);
+        return {
+          text,
+          images: [],
+          sources: [],
+          steps: [],
+          inputTokens: estimateTokens(last),
+          outputTokens: estimateTokens(text),
+        };
+      }
       const command = await this.mockCommand(last, opts.tools, req, trace);
       if (command)
         return {

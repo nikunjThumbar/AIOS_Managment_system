@@ -9,7 +9,14 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import { IsIn, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsNumber,
+  IsOptional,
+  Max,
+  Min,
+} from 'class-validator';
 import { AuditService } from '../audit/audit.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -19,6 +26,8 @@ class BudgetDto {
   /** null removes the budget */
   @IsOptional() @IsNumber() @Min(0.01) @Max(10_000_000) monthlyBudgetUsd:
     number | null;
+  /** Also refuse new agent runs once the budget is used up. */
+  @IsOptional() @IsBoolean() hardStop?: boolean;
 }
 class RatingDto {
   @IsIn([1, -1, 0]) rating: 1 | -1 | 0;
@@ -54,7 +63,11 @@ export class MonitoringController {
   @MinRole('ADMIN')
   async setBudget(@Auth() auth: AuthContext, @Body() dto: BudgetDto) {
     const value = dto.monthlyBudgetUsd ?? null;
-    const result = await this.monitoring.setBudget(auth.organizationId, value);
+    const result = await this.monitoring.setBudget(
+      auth.organizationId,
+      value,
+      dto.hardStop,
+    );
     await this.audit.log({
       organizationId: auth.organizationId,
       actorType: 'USER',
@@ -62,7 +75,7 @@ export class MonitoringController {
       action: 'cost.budget_set',
       entityType: 'organization',
       entityId: auth.organizationId,
-      meta: { monthlyBudgetUsd: value },
+      meta: { monthlyBudgetUsd: value, hardStop: dto.hardStop },
     });
     return result;
   }
