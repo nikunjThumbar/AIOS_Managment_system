@@ -24,6 +24,10 @@ import { AgentsController } from './agents/agents.controller.js';
 import { UsageController } from './usage/usage.controller.js';
 import { ConversationsController } from './conversations/conversations.controller.js';
 import { RunRegistry } from './control/runs.js';
+import { KnowledgeController } from './knowledge/knowledge.controller.js';
+import { KnowledgeService } from './knowledge/knowledge.service.js';
+import { MemoryController } from './knowledge/memory.controller.js';
+import { MemoryService } from './knowledge/memory.service.js';
 import {
   ApprovalService,
   ApprovalsController,
@@ -60,6 +64,8 @@ class HealthController {
     HealthController,
     AuthController,
     TokensController,
+    KnowledgeController,
+    MemoryController,
     OrgsController,
     ModelsController,
     AgentsController,
@@ -83,6 +89,8 @@ class HealthController {
     RunRegistry,
     ApprovalService,
     DataSourceService,
+    KnowledgeService,
+    MemoryService,
   ],
 })
 export class AppModule {}

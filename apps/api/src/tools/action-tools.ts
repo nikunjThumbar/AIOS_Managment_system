@@ -8,6 +8,7 @@ import {
   type ResearchTrace,
 } from './research-tools.js';
 import { readFromFolder, runQuery, type ResolvedSource } from './data-tools.js';
+import { KNOWLEDGE_TOOL_NAMES } from './knowledge-tools.js';
 
 /**
  * Tools that act on the outside world or read company data. Each tool has a risk level:
@@ -22,7 +23,11 @@ export const ACTION_TOOL_NAMES = [
   'database_query',
   'read_file',
 ] as const;
-export const ALL_TOOL_NAMES = [...TOOL_NAMES, ...ACTION_TOOL_NAMES] as const;
+export const ALL_TOOL_NAMES = [
+  ...TOOL_NAMES,
+  ...ACTION_TOOL_NAMES,
+  ...KNOWLEDGE_TOOL_NAMES,
+] as const;
 export type Risk = 'low' | 'medium' | 'high';
 
 export const TOOL_RISK: Record<(typeof ALL_TOOL_NAMES)[number], Risk> = {
@@ -34,6 +39,9 @@ export const TOOL_RISK: Record<(typeof ALL_TOOL_NAMES)[number], Risk> = {
   database_query: 'medium', // read-only
   read_file: 'medium', // read-only
   send_email: 'high',
+  search_knowledge: 'low', // reads only the collections the agent was given
+  recall_memory: 'low',
+  remember: 'medium', // saves a short note that people review
 };
 
 export const actionSchemas = {

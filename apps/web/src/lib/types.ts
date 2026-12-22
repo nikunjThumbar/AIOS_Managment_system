@@ -16,7 +16,7 @@ export interface AgentVersion {
   id: string; version: number; instructions: string; aiModelId: string; temperature: number | null;
   maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; tools: string[] | null; fallbackModelIds: string[] | null; changeNote: string | null;
   maxCostUsd: number | null; maxSteps: number | null; maxRuntimeSec: number | null;
-  allowedEmailDomains: string[] | null; allowedApiHosts: string[] | null; approveAllActions: boolean; dataSourceIds: string[] | null; createdAt: string; aiModel: { id: string; displayName: string };
+  allowedEmailDomains: string[] | null; allowedApiHosts: string[] | null; approveAllActions: boolean; dataSourceIds: string[] | null; knowledgeCollectionIds: string[] | null; createdAt: string; aiModel: { id: string; displayName: string };
 }
 
 export interface Agent {
@@ -76,6 +76,9 @@ export const AGENT_TOOLS: { name: string; label: string; hint: string; risk: Ris
   { name: "http_request", label: "Call web APIs", risk: "medium", hint: "GET runs at once; POST, PUT, PATCH and DELETE wait for approval in the Control Center" },
   { name: "database_query", label: "Query company databases", risk: "medium", hint: "Read-only SELECT queries on the data sources you give the agent (Security page); up to 100 rows" },
   { name: "read_file", label: "Read company files", risk: "medium", hint: "List a folder and read text files from the folder data sources you give the agent. Secret files are never readable" },
+  { name: "search_knowledge", label: "Search company knowledge", risk: "low", hint: "Find passages in the document collections you give the agent (below). Read-only" },
+  { name: "recall_memory", label: "Recall shared memory", risk: "low", hint: "Read facts, decisions and preferences people and agents saved. Notes an agent saved are marked unverified until a person confirms them" },
+  { name: "remember", label: "Save to shared memory", risk: "medium", hint: "Save a short note for later. People review every note on the Memory page, and other agents only see it after a person confirms it" },
   { name: "send_email", label: "Send email", risk: "high", hint: "Every email waits for approval (and can be edited) in the Control Center. Needs SMTP_URL in apps/api/.env" },
 ];
 
@@ -97,6 +100,24 @@ export interface LiveRun {
 
 export interface DataSource {
   id: string; name: string; description: string | null; type: "sqlite" | "postgres" | "folder"; path: string | null; hasSecret: boolean; enabled: boolean; createdAt: string;
+}
+
+export interface KnowledgeCollection {
+  id: string; name: string; description: string | null; documentCount: number; chunkCount: number; createdAt: string;
+}
+
+export interface KnowledgeDocument {
+  id: string; collectionId: string; title: string; fileName: string | null; source: "file" | "text" | "url"; sourceUrl: string | null;
+  mediaType: string | null; sizeBytes: number; charCount: number; chunkCount: number; createdAt: string;
+}
+
+export interface Passage {
+  chunkId: string; documentId: string; documentTitle: string; collectionId: string; collectionName: string; position: number; text: string; score: number;
+}
+
+export interface MemoryItem {
+  id: string; scope: "company" | "agent"; agentId: string | null; agentName: string | null; kind: "fact" | "decision" | "preference"; content: string;
+  verified: boolean; source: "person" | "agent"; createdByAgentName: string | null; createdAt: string; updatedAt: string;
 }
 
 export interface ControlStatus { halted: boolean; haltedAt: string | null; pendingApprovals: number; runs: LiveRun[] }

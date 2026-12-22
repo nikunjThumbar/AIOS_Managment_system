@@ -246,7 +246,7 @@ export async function webSearch(query: string) {
     : { engine: 'none', results, error: errors.join('; ') };
 }
 
-export async function readPage(url: string) {
+export async function readPage(url: string, maxChars = MAX_PAGE_CHARS) {
   const { res, finalUrl } = await safeFetch(url);
   if (!res.ok) throw new Error(`The page returned HTTP ${res.status}`);
   const type = res.headers.get('content-type') ?? '';
@@ -256,8 +256,8 @@ export async function readPage(url: string) {
   return {
     url: finalUrl,
     title,
-    text: text.slice(0, MAX_PAGE_CHARS),
-    truncated: text.length > MAX_PAGE_CHARS,
+    text: text.slice(0, maxChars),
+    truncated: text.length > maxChars,
     ...(text.length < 200 && { note: 'Almost no readable text: the site probably needs JavaScript. Try another result.' }),
   };
 }

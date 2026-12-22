@@ -82,6 +82,11 @@ class VersionConfigDto {
   @ArrayMaxSize(20)
   @IsString({ each: true })
   dataSourceIds?: string[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  knowledgeCollectionIds?: string[];
 }
 
 class CreateAgentDto extends VersionConfigDto {

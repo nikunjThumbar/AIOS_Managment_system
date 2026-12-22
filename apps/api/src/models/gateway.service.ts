@@ -23,6 +23,10 @@ import {
   type ActionToolContext,
 } from '../tools/action-tools.js';
 import { RunStopped } from '../control/runs.js';
+import {
+  buildKnowledgeTools,
+  type KnowledgeToolContext,
+} from '../tools/knowledge-tools.js';
 
 /** Upper bound on model-tool round trips in one run. */
 const MAX_TOOL_STEPS = 8;
@@ -87,6 +91,8 @@ export interface GenerateRequest {
   limits?: { maxCostUsd?: number | null; maxSteps?: number | null };
   /** Needed by tools that ask a person for approval (send_email, http_request writes). */
   actionContext?: Omit<ActionToolContext, 'trace'>;
+  /** Company knowledge and shared memory this agent may use (search_knowledge, recall_memory, remember). */
+  knowledgeContext?: Omit<KnowledgeToolContext, 'trace'>;
 }
 
 type ModelWithProvider = NonNullable<
@@ -325,6 +331,8 @@ export class GatewayService {
       ...buildResearchTools(tools, trace),
       ...(req.actionContext &&
         buildActionTools(tools, { ...req.actionContext, trace })),
+      ...(req.knowledgeContext &&
+        buildKnowledgeTools(tools, { ...req.knowledgeContext, trace })),
     };
     const t = set[call[1]];
     if (!t?.execute)
@@ -431,6 +439,8 @@ export class GatewayService {
       }),
       ...(req.actionContext &&
         buildActionTools(opts.tools, { ...req.actionContext, trace })),
+      ...(req.knowledgeContext &&
+        buildKnowledgeTools(opts.tools, { ...req.knowledgeContext, trace })),
     };
     let result: Awaited<ReturnType<typeof generateText>>;
     try {

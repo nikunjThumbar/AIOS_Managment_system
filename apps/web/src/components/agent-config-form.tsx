@@ -2,12 +2,12 @@
 
 import type { FormEvent } from "react";
 import Link from "next/link";
-import { AGENT_TOOLS, RISK_STYLE, type AiModel, type DataSource } from "@/lib/types";
+import { AGENT_TOOLS, RISK_STYLE, type AiModel, type DataSource, type KnowledgeCollection } from "@/lib/types";
 
 export interface AgentConfig {
   instructions: string; aiModelId: string; temperature?: number; maxOutputTokens?: number; webSearch?: boolean; reasoning?: string; tools?: string[]; fallbackModelIds?: string[];
   maxCostUsd?: number; maxSteps?: number; maxRuntimeSec?: number;
-  allowedEmailDomains?: string[]; allowedApiHosts?: string[]; approveAllActions?: boolean; dataSourceIds?: string[];
+  allowedEmailDomains?: string[]; allowedApiHosts?: string[]; approveAllActions?: boolean; dataSourceIds?: string[]; knowledgeCollectionIds?: string[];
 }
 
 /** "example.com, @acme.org, https://api.x.com/v1" → ["example.com", "acme.org", "api.x.com"] */
@@ -17,7 +17,7 @@ const cleanList = (text: string) =>
 const NUMBER_FIELDS = ["temperature", "maxOutputTokens", "maxCostUsd", "maxSteps", "maxRuntimeSec"];
 
 /** Shared fields for creating an agent and for saving a new version. */
-export function AgentConfigFields({ models, dataSources = [], defaults }: { models: AiModel[]; dataSources?: DataSource[]; defaults?: Partial<AgentConfig> }) {
+export function AgentConfigFields({ models, dataSources = [], collections = [], defaults }: { models: AiModel[]; dataSources?: DataSource[]; collections?: KnowledgeCollection[]; defaults?: Partial<AgentConfig> }) {
   const usable = models.filter((m) => m.enabled && m.provider.enabled);
   return (
     <>
@@ -116,6 +116,20 @@ export function AgentConfigFields({ models, dataSources = [], defaults }: { mode
           )}
           <p className="text-xs text-zinc-500">Also tick the matching tool above (Query company databases or Read company files).</p>
         </div>
+        <div>
+          <p className="text-sm font-medium">Company knowledge this agent may search</p>
+          {collections.length === 0 ? (
+            <p className="text-xs text-zinc-500">No document collections yet. Add documents on the <Link href="/memory" className="underline">Memory page</Link>.</p>
+          ) : (
+            collections.map((c) => (
+              <label key={c.id} className="flex items-start gap-2 py-0.5 text-sm">
+                <input type="checkbox" name="knowledgeCollectionIds" value={c.id} defaultChecked={defaults?.knowledgeCollectionIds?.includes(c.id)} className="mt-0.5" />
+                <span><span className="font-medium">{c.name}</span> <span className="badge">{c.documentCount} doc{c.documentCount === 1 ? "" : "s"}</span>{c.description && <span className="block text-xs text-zinc-500">{c.description}</span>}</span>
+              </label>
+            ))
+          )}
+          <p className="text-xs text-zinc-500">Also tick &ldquo;Search company knowledge&rdquo; above. The agent can read only the collections ticked here.</p>
+        </div>
       </fieldset>
       <fieldset>
         <legend className="label">Limits (leave blank for no limit)</legend>
@@ -151,11 +165,12 @@ export function readConfig(e: FormEvent<HTMLFormElement>) {
   for (const key of ["allowedEmailDomains", "allowedApiHosts"])
     if (e.currentTarget.elements.namedItem(key)) out[key] = cleanList(String(form.get(key) ?? ""));
   out.dataSourceIds = form.getAll("dataSourceIds").map(String);
+  out.knowledgeCollectionIds = form.getAll("knowledgeCollectionIds").map(String);
   // Backup models: keep the chosen ones, in order, without blanks or repeats.
   if (e.currentTarget.elements.namedItem("fallbackModelIds"))
     out.fallbackModelIds = [...new Set(form.getAll("fallbackModelIds").map(String).filter(Boolean))];
   for (const [k, v] of form) {
-    if (v === "" || ["webSearch", "tools", "fallbackModelIds", "approveAllActions", "allowedEmailDomains", "allowedApiHosts", "dataSourceIds"].includes(k)) continue;
+    if (v === "" || ["webSearch", "tools", "fallbackModelIds", "approveAllActions", "allowedEmailDomains", "allowedApiHosts", "dataSourceIds", "knowledgeCollectionIds"].includes(k)) continue;
     out[k] = NUMBER_FIELDS.includes(k) ? Number(v) : String(v);
   }
   return out;

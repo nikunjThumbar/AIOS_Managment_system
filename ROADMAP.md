@@ -217,7 +217,7 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [ ] Single chat/task runs are not resumable after a restart (they are marked failed; workflows are)
 - [ ] MySQL data sources; queue-based execution (BullMQ + Redis) when more than one API server runs
 - [ ] Slack notifications; per-user notification settings
-- [ ] Data-access policies for memory/knowledge — with Phase 4
+- [x] Data-access policies for memory/knowledge — done in Phase 4 (per-agent collections, unverified-note rule)
 
 **Done when:** an agent tries to send an email, the request waits, a human approves it in the inbox, and AIOS carries it out. Pressing Stop All halts every agent. ✅ Both verified live (email delivery needs `SMTP_URL`; verified with a faked mail transport).
 
@@ -243,11 +243,14 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [ ] Conditions, parallel steps, human approval steps (after Phase 2 Control Center)
 - [ ] Visual drag-and-drop builder (React Flow); schedule and webhook triggers
 
-### Phase 4 — Memory & Knowledge (weeks 9–10) · *module 7*
-- [ ] Knowledge collections; upload PDF, DOCX and TXT; chunk and embed
-- [ ] Retrieval tool agents can use, respecting their policies
-- [ ] Shared memory: save and recall facts and decisions
-- [ ] Memory browser for humans: view, edit, delete
+### Phase 4 — Memory & Knowledge (weeks 9–10) · *module 7* ✅ done (2026-12-22)
+- [x] Knowledge collections; upload PDF, DOCX, TXT/Markdown/CSV, paste text, or import a web page; documents are cut into passages
+- [x] Search by keywords (BM25, runs on this computer: no document is sent to any outside service, no embeddings needed). Embeddings can be added later
+- [x] `search_knowledge` tool: an agent searches only the collections ticked in its own settings; passages are treated as reference text, never instructions
+- [x] Shared memory: `remember` and `recall_memory` tools. Notes an agent saves are **unverified** and invisible to other agents until a person confirms them; 5 saves per run, 600 characters each
+- [x] Memory page for humans: try a search, browse/preview documents, add/edit/confirm/delete notes, filters, unverified badge
+- [x] Roles: viewers read, operators add, reviewers edit/confirm/delete notes, admins delete collections. Everything is in the audit log
+- Limits: 6 MB per file, 500 documents per collection, scanned (picture-only) PDFs and old `.doc` files are refused with a clear reason
 
 ### Phase 5 — Monitoring & Cost intelligence (weeks 11–13) · *modules 4, 5 in full*
 - [ ] Performance dashboards: success rate, latency, errors, quality trends

@@ -46,6 +46,8 @@ model Organization {
   workflows   Workflow[]
   workflowRuns WorkflowRun[]
   attachments Attachment[]
+  knowledgeCollections KnowledgeCollection[]
+  memoryItems MemoryItem[]
 }
 
 model Membership {
@@ -157,6 +159,7 @@ model AgentVersion {
   allowedApiHosts Json? // policy: http_request only to these hosts (and their subdomains); null/empty = any public host
   approveAllActions Boolean   @default(false) // policy: API calls, database queries and file reads also wait for approval
   dataSourceIds   Json? // policy: data sources the agent may read
+  knowledgeCollectionIds Json? // policy: knowledge collections the agent may search
   changeNote      String?
   createdById     String
   createdAt       DateTime    @default(now())
@@ -389,4 +392,75 @@ model ApiToken {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
+}
+
+// ---------- Memory & Knowledge ----------
+
+/// A named set of documents (for example "HR policies" or "Product manuals"). Agents search only the collections they are given.
+model KnowledgeCollection {
+  id             String              @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  createdById    String
+  createdAt      DateTime            @default(now())
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  documents      KnowledgeDocument[]
+
+  @@unique([organizationId, name])
+}
+
+model KnowledgeDocument {
+  id             String              @id @default(cuid())
+  organizationId String
+  collectionId   String
+  title          String
+  fileName       String?
+  source         String // file | text | url
+  sourceUrl      String?
+  mediaType      String?
+  sizeBytes      Int                 @default(0)
+  charCount      Int                 @default(0)
+  chunkCount     Int                 @default(0)
+  createdById    String
+  createdAt      DateTime            @default(now())
+  collection     KnowledgeCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  chunks         KnowledgeChunk[]
+
+  @@index([organizationId, collectionId])
+}
+
+/// A passage of a document (about 1,000 characters), the unit that search returns.
+model KnowledgeChunk {
+  id             String            @id @default(cuid())
+  organizationId String
+  collectionId   String
+  documentId     String
+  position       Int
+  text           String
+  document       KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, collectionId])
+}
+
+/// Something worth remembering: a fact, a decision or a preference. Agents and people both write them; people review them.
+model MemoryItem {
+  id                 String       @id @default(cuid())
+  organizationId     String
+  scope              String // company (every agent that may recall) | agent (only that agent)
+  agentId            String? // for scope=agent
+  kind               String       @default("fact") // fact | decision | preference
+  content            String
+  /// People verify what agents saved; unverified items are shown to agents as unconfirmed.
+  verified           Boolean      @default(false)
+  source             String // person | agent
+  createdByAgentId   String?
+  createdByAgentName String?
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, scope, agentId])
 }
