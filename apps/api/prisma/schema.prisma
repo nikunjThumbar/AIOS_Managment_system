@@ -32,6 +32,8 @@ model Organization {
   /// Kill switch: while set, no agent may start a run.
   haltedAt    DateTime?
   haltedById  String?
+  /// Monthly spending budget in USD (null = none). Alerts at 80% and 100%.
+  monthlyBudgetUsd Float?
   approvals   Approval[]
   dataSources DataSource[]
   apiTokens   ApiToken[]
@@ -219,6 +221,9 @@ model ConversationMessage {
   content        String
   meta           Json? // assistant replies: model, version, tokens, cost, latency
   attachments    Json? // attachment ids: images the user sent, or images the model created
+  rating         Int? // human rating of an assistant reply: 1 (good) or -1 (bad)
+  ratedById      String?
+  ratedAt        DateTime?
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Pause, Play, Archive, Send, RotateCcw, Trash, Plus, MessageSquare, Globe, ImagePlus, X } from "lucide-react";
+import { ArrowLeft, Pause, Play, Archive, Send, RotateCcw, Trash, Plus, MessageSquare, Globe, ImagePlus, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { MessageImages } from "@/components/message-images";
 import { MAX_IMAGES, checkImage, readAsDataUrl } from "@/lib/images";
 import { api, hasRole } from "@/lib/api";
@@ -15,7 +15,7 @@ import {
   type Agent, type AgentStatus, type AiModel, type DataSource, type KnowledgeCollection, type ConversationDetail, type ConversationSummary, type RunResult, type Source, type ResearchStep,
 } from "@/lib/types";
 
-type Msg = { role: "user" | "assistant"; content: string; meta?: string; sources?: Source[]; steps?: ResearchStep[]; images?: string[] };
+type Msg = { id?: string; rating?: number | null; role: "user" | "assistant"; content: string; meta?: string; sources?: Source[]; steps?: ResearchStep[]; images?: string[] };
 type Pending = { file: File; preview: string };
 
 const NEXT: Record<AgentStatus, { to: AgentStatus; label: string; icon: React.ElementType }[]> = {
@@ -64,7 +64,7 @@ export default function AgentDetail() {
     let cancelled = false;
     api<ConversationDetail>(`/conversations/${convoId}`)
       .then((c) => {
-        if (!cancelled) setChat(c.messages.map((m) => ({ role: m.role, content: m.content, meta: m.meta ? metaLine(m.meta) : undefined, sources: m.meta?.sources, steps: m.meta?.steps, images: Array.isArray(m.attachments) ? m.attachments : undefined })));
+        if (!cancelled) setChat(c.messages.map((m) => ({ id: m.id, rating: m.rating, role: m.role, content: m.content, meta: m.meta ? metaLine(m.meta) : undefined, sources: m.meta?.sources, steps: m.meta?.steps, images: Array.isArray(m.attachments) ? m.attachments : undefined })));
       })
       .catch((e: Error) => setError(e.message));
     return () => { cancelled = true; };
@@ -139,7 +139,7 @@ export default function AgentDetail() {
         method: "POST",
         json: { message, ...(convoId && { conversationId: convoId }), ...(attachmentIds.length && { attachmentIds }) },
       });
-      setChat([...history, { role: "assistant", content: r.text, meta: metaLine(r), sources: r.sources, steps: r.steps, images: r.images }]);
+      setChat([...history, { id: r.messageId, role: "assistant", content: r.text, meta: metaLine(r), sources: r.sources, steps: r.steps, images: r.images }]);
       if (r.conversationId !== convoId) openChat(r.conversationId);
       loadConvos().catch(() => {});
     } catch (err) {
@@ -300,6 +300,22 @@ export default function AgentDetail() {
                   </div>
                 )}
                 {m.meta && <p className="mt-1 text-xs text-zinc-500">{m.meta}</p>}
+                {m.id && m.role === "assistant" && canEdit && (
+                  <div className="mt-1 flex gap-1" aria-label="Rate this reply">
+                    {([[1, ThumbsUp, "Good reply"], [-1, ThumbsDown, "Bad reply"]] as const).map(([v, Icon, label]) => (
+                      <button key={v} title={label} aria-label={label} aria-pressed={m.rating === v}
+                        onClick={() => {
+                          const next = m.rating === v ? 0 : v;
+                          api(`/conversations/messages/${m.id}/rating`, { method: "POST", json: { rating: next } })
+                            .then(() => setChat((c) => c.map((x) => (x.id === m.id ? { ...x, rating: next || null } : x))))
+                            .catch((e: Error) => setError(e.message));
+                        }}
+                        className={`rounded p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 ${m.rating === v ? (v === 1 ? "text-emerald-600" : "text-red-600") : "text-zinc-400"}`}>
+                        <Icon size={14} />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             {running && <p className="text-sm text-zinc-500">Thinking…</p>}

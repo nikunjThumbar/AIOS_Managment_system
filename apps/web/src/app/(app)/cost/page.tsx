@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, hasRole } from "@/lib/api";
+import { useSession } from "@/components/session";
+import { AlertList } from "@/components/alerts";
+import { Bars } from "@/components/bars";
 import { Empty, ErrorBox, PageHeader } from "@/components/ui";
-import { usd } from "@/lib/types";
+import { usd, type Budget, type Overview } from "@/lib/types";
 
 interface Row { name: string; calls: number; tokens: number; costUsd: number }
 interface Summary {
@@ -40,6 +43,25 @@ export default function CostPage() {
   const [s, setS] = useState<Summary | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
   const [error, setError] = useState("");
+  const me = useSession();
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [daily, setDaily] = useState<Overview["daily"]>([]);
+
+  useEffect(() => {
+    api<Budget>("/cost/budget").then(setBudget).catch(() => {});
+    api<Overview>("/monitoring/overview?days=30").then((o) => setDaily(o.daily)).catch(() => {});
+  }, []);
+
+  async function saveBudget(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const raw = String(new FormData(e.currentTarget).get("budget") ?? "").trim();
+    setError("");
+    try {
+      setBudget(await api<Budget>("/cost/budget", { method: "PUT", json: { monthlyBudgetUsd: raw === "" ? null : Number(raw) } }));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
 
   useEffect(() => {
     Promise.all([api<Summary>("/usage/summary?days=30"), api<Call[]>("/usage/calls")])
@@ -57,8 +79,36 @@ export default function CostPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <PageHeader title="Cost & usage" subtitle="Every model call through the gateway, with tokens, cost and latency. Budgets and smart routing arrive in Phase 5." />
+      <PageHeader title="Cost & usage" subtitle="Every model call through the gateway, with tokens, cost and latency, plus your monthly budget." />
       <ErrorBox error={error} />
+      <AlertList />
+      {budget && (
+        <section className="card space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-medium">Budget for {budget.month}</h2>
+            <p className="text-sm text-zinc-500">{budget.daysLeft} day{budget.daysLeft === 1 ? "" : "s"} left</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div><p className="text-xs text-zinc-500">Spent so far</p><p className="text-2xl font-semibold">{usd(budget.spentUsd)}</p></div>
+            <div><p className="text-xs text-zinc-500">Forecast for month end</p><p className={`text-2xl font-semibold ${budget.budgetUsd && budget.forecastUsd > budget.budgetUsd ? "text-amber-600" : ""}`}>{usd(budget.forecastUsd)}</p></div>
+            <div><p className="text-xs text-zinc-500">Budget</p><p className="text-2xl font-semibold">{budget.budgetUsd ? usd(budget.budgetUsd) : "not set"}</p></div>
+          </div>
+          {budget.budgetUsd && (
+            <div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800" role="progressbar" aria-valuenow={Math.round(budget.usedPercent ?? 0)} aria-valuemin={0} aria-valuemax={100}>
+              <div className={`h-full ${(budget.usedPercent ?? 0) >= 100 ? "bg-red-500" : (budget.usedPercent ?? 0) >= 80 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(budget.usedPercent ?? 0, 100)}%` }} />
+            </div>
+          )}
+          {hasRole(me.role, "ADMIN") ? (
+            <form onSubmit={saveBudget} className="flex flex-wrap items-center gap-2" key={budget.budgetUsd ?? "none"}>
+              <label htmlFor="budget" className="text-sm">Monthly budget ($)</label>
+              <input id="budget" name="budget" className="input w-36" type="number" min={0.01} step="any" defaultValue={budget.budgetUsd ?? ""} placeholder="No budget" />
+              <button className="btn">Save</button>
+              <span className="text-xs text-zinc-500">You are warned at 80%, at 100%, and when the forecast passes the budget. Leave empty to remove it. Warnings only: agents are not stopped.</span>
+            </form>
+          ) : <p className="text-xs text-zinc-500">An administrator sets the budget.</p>}
+        </section>
+      )}
+      {daily.length > 0 && <section className="card"><h2 className="mb-2 text-sm font-medium">Cost per day (last 30 days)</h2><Bars label="Cost per day" color="bg-emerald-500" format={usd} data={daily.map((d) => ({ label: d.date, value: d.costUsd }))} /></section>}
       {stats && (
         <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
           {stats.map(([label, value]) => (

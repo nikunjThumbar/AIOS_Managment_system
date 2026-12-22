@@ -25,7 +25,7 @@ export interface Agent {
 }
 
 export interface RunResult {
-  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; sources: Source[]; steps: ResearchStep[]; fallbacks: string[]; images: string[];
+  text: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; latencyMs: number; version: number; conversationId: string; messageId?: string; sources: Source[]; steps: ResearchStep[]; fallbacks: string[]; images: string[];
 }
 
 export const PROVIDER_LABELS: Record<ProviderType, { label: string; hint: string; needsKey: boolean; defaultUrl?: string }> = {
@@ -120,6 +120,18 @@ export interface MemoryItem {
   verified: boolean; source: "person" | "agent"; createdByAgentName: string | null; createdAt: string; updatedAt: string;
 }
 
+export interface Alert { id: string; severity: "warning" | "critical"; kind: "budget" | "forecast" | "errors" | "quality"; title: string; detail: string; agentId?: string }
+export interface AgentStat { calls: number; errors: number; successRate: number; avgLatencyMs: number; p95LatencyMs: number; costUsd: number; tokens: number; thumbsUp: number; thumbsDown: number }
+export interface Overview {
+  days: number;
+  totals: Omit<AgentStat, "thumbsUp" | "thumbsDown"> & { thumbsUp: number; thumbsDown: number };
+  daily: { date: string; calls: number; errors: number; costUsd: number; avgLatencyMs: number; thumbsUp: number; thumbsDown: number }[];
+  byAgent: (AgentStat & { agentId: string | null; name: string })[];
+  byModel: (AgentStat & { modelId: string; name: string })[];
+  topErrors: { message: string; count: number }[];
+}
+export interface Budget { month: string; budgetUsd: number | null; spentUsd: number; forecastUsd: number; usedPercent: number | null; daysLeft: number }
+
 export interface ControlStatus { halted: boolean; haltedAt: string | null; pendingApprovals: number; runs: LiveRun[] }
 
 export interface ConversationSummary {
@@ -128,7 +140,7 @@ export interface ConversationSummary {
 
 export interface ConversationDetail {
   id: string; title: string; agent: { id: string; name: string };
-  messages: { id: string; role: "user" | "assistant"; content: string; meta: CallMeta | null; attachments: string[] | null; createdAt: string }[];
+  messages: { id: string; role: "user" | "assistant"; content: string; meta: CallMeta | null; attachments: string[] | null; rating: number | null; createdAt: string }[];
 }
 
 /** "v2 · llama3.2 · 512 tokens · $0 · 61.2s" under each reply. */

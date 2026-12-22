@@ -318,7 +318,7 @@ export class AgentRunnerService {
         agentName: a.name,
       };
 
-    const conversationId = await this.db.$transaction(async (tx) => {
+    const persisted = await this.db.$transaction(async (tx) => {
       const convoId =
         input.conversationId ??
         (
@@ -342,7 +342,7 @@ export class AgentRunnerService {
         },
       });
       // +1 ms keeps the reply ordered after the question even on coarse clocks.
-      await tx.conversationMessage.create({
+      const reply = await tx.conversationMessage.create({
         data: {
           conversationId: convoId,
           role: 'assistant',
@@ -356,14 +356,15 @@ export class AgentRunnerService {
         where: { id: convoId },
         data: { updatedAt: new Date() },
       });
-      return convoId;
+      return { convoId, messageId: reply.id };
     });
 
     return {
       ...summary,
       images: generatedIds,
       version: v.version,
-      conversationId,
+      conversationId: persisted.convoId,
+      messageId: persisted.messageId,
       meta,
       agentName: a.name,
     };

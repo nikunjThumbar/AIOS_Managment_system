@@ -6,6 +6,7 @@ import { AlertTriangle, Hand, ListTodo, MessageSquare } from "lucide-react";
 import { MODULES } from "@/lib/modules";
 import { api } from "@/lib/api";
 import { useSession } from "@/components/session";
+import { AlertList } from "@/components/alerts";
 import { PRIORITY_STYLE, TASK_STATUS_STYLE, timeAgo, type ControlStatus, type ConversationSummary, type TaskSummary } from "@/lib/types";
 
 export default function Dashboard() {
@@ -26,6 +27,8 @@ export default function Dashboard() {
         <h1 className="text-2xl font-semibold">Welcome, {user.name.split(" ")[0]}</h1>
         <p className="text-sm text-zinc-500">Your AI workforce control system. Modules unlock as each build phase lands.</p>
       </div>
+
+      <AlertList limit={3} />
 
       {control && (control.pendingApprovals > 0 || control.runs.length > 0) && (
         <Link href="/control" className="card flex items-center gap-3 hover:border-indigo-300 dark:hover:border-indigo-700">

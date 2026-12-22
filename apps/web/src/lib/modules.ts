@@ -19,7 +19,7 @@ export const MODULES: AiosModule[] = [
   { slug: "models", name: "Models", icon: Cpu, phase: 1,
     summary: "Connect OpenAI, Claude, Gemini and open-source models, and pick the best one per task.",
     features: ["Encrypted provider keys", "Model catalogue with prices and abilities", "One gateway for every model call", "Fallback chains"] },
-  { slug: "monitoring", name: "Monitoring", icon: Activity, phase: 5,
+  { slug: "monitoring", name: "Monitoring", icon: Activity, phase: 5, // live
     summary: "Accuracy, response quality, execution time, errors and completion rates.",
     features: ["Latency, errors and success rate per agent", "Human ratings and AI-judge scoring", "Test sets and regression runs", "Alerts on quality drops"] },
   { slug: "cost", name: "Cost", icon: Wallet, phase: 5,
