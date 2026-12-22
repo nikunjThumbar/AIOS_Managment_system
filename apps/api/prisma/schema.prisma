@@ -35,6 +35,8 @@ model Organization {
   /// Monthly spending budget in USD (null = none). Alerts at 80% and 100%.
   monthlyBudgetUsd     Float?
   /// When true, agents stop starting runs once the month's budget is used up.
+  /// How tasks choose among models of the right tier: fixed | balanced | cheapest | fastest | quality.
+  routingMode          String                @default("balanced")
   hardBudgetStop       Boolean               @default(false)
   testSets             TestSet[]
   evalRuns             EvalRun[]
@@ -239,6 +241,8 @@ model EvalRun {
   testSetId      String
   versionNumber  Int
   judgeModelId   String
+  /// The model the agent used for this run (lets evaluation scores count as that model's quality).
+  agentModelId   String?
   status         String // running | done | failed
   avgScore       Float?
   passRate       Float?

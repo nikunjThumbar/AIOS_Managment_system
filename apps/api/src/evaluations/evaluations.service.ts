@@ -227,6 +227,7 @@ export class EvaluationService implements OnModuleInit {
           testSetId: id,
           versionNumber: version.version,
           judgeModelId: judge.id,
+          agentModelId: version.aiModelId,
           status: 'running',
           startedById: userId,
         },

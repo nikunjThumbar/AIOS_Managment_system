@@ -136,6 +136,8 @@ export interface TestSetSummary { id: string; name: string; agentId: string; age
 export interface TestSetDetail { id: string; name: string; agent: { id: string; name: string }; cases: (TestCaseInput & { id: string })[]; runs: RunSummary[] }
 export interface EvalResultRow { id: string; prompt: string; expectation: string; answer: string | null; score: number | null; reason: string | null; passed: boolean; error: string | null; previousScore: number | null; regressed: boolean; costUsd: number; latencyMs: number }
 export interface EvalRunDetail extends RunSummary { results: EvalResultRow[]; regressions: number; change: number | null; previous: { id: string; versionNumber: number; avgScore: number | null; passRate: number | null } | null; testSet: { id: string; name: string; agent: { name: string } } }
+export interface RoutingRank { id: string; name: string; score: number; excluded: boolean; qualitySource: "evaluations" | "tier"; estCostPerCallUsd: number; avgLatencyMs: number | null; calls: number; why: string }
+export interface RoutingOverview { mode: string; modes: { id: string; label: string }[]; untiered: string[]; tiers: { tier: "fast" | "balanced" | "strong"; usedTier: string | null; ranking: RoutingRank[] }[] }
 export interface Budget { month: string; budgetUsd: number | null; hardStop: boolean; spentUsd: number; forecastUsd: number; usedPercent: number | null; daysLeft: number }
 
 export interface ControlStatus { halted: boolean; haltedAt: string | null; pendingApprovals: number; runs: LiveRun[] }
