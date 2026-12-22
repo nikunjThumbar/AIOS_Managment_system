@@ -1,5 +1,5 @@
 import { AiosError, createClient } from './api.js';
-import { buildMessage, hostOf, looksLikePageQuestion, MAX_CONTEXTS, MAX_QUESTION_CHARS, parseMessage, type PageContext } from './context.js';
+import { buildMessage, buildTaskDescription, hostOf, looksLikePageQuestion, MAX_CONTEXTS, MAX_QUESTION_CHARS, parseMessage, type PageContext } from './context.js';
 import { clear, h, sendIcon, timeAgo } from './dom.js';
 import { extractPage, type PageText } from './inject.js';
 import { MAX_CONTEXT_CHARS } from './context.js';
@@ -121,6 +121,31 @@ function imageEl(id: string, cls = 'thumb'): HTMLImageElement {
   return img;
 }
 
+/**
+ * Reads the tab the person is looking at (scrolling through it first), or just their selection.
+ * Shared by the chat and the tasks. Throws a message that is fit to show them.
+ */
+async function readTab(kind: 'page' | 'selection'): Promise<{ context: PageContext; truncated: boolean }> {
+  try {
+    const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!active?.id) throw new Error('No page is open.');
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: active.id }, func: extractPage, args: [MAX_CONTEXT_CHARS, kind === 'page'] });
+    const page = res?.result as PageText | undefined;
+    if (!page) throw new Error('Could not read the page.');
+    const text = kind === 'selection' ? page.selection : page.text;
+    if (!text.trim()) throw new Error(kind === 'selection' ? 'Select some text on the page first.' : 'There is no readable text on this page.');
+    return { context: { kind, title: page.title, url: page.url, text }, truncated: page.truncated };
+  } catch (e) {
+    const msg = errorText(e);
+    // Chrome only lets the extension read a page after you invoke it on that page.
+    throw new Error(
+      /Cannot access|permission|activeTab|extensions gallery|chrome:/i.test(msg)
+        ? 'Chrome has not allowed AIOS to read this page yet. Click the AIOS icon (or press Ctrl+Shift+Y) while on that page, or right-click it and choose “Ask AIOS about this page”.'
+        : msg,
+    );
+  }
+}
+
 /* ------------------------------------------------------------------ chat */
 
 async function chatView(view: HTMLElement) {
@@ -214,26 +239,16 @@ async function chatView(view: HTMLElement) {
   async function addPage(kind: 'page' | 'selection'): Promise<boolean> {
     status.textContent = kind === 'page' ? 'Reading and scrolling the page…' : '';
     try {
-      const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (!active?.id) throw new Error('No page is open.');
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: active.id }, func: extractPage, args: [MAX_CONTEXT_CHARS, kind === 'page'] });
-      const page = res?.result as PageText | undefined;
-      if (!page) throw new Error('Could not read the page.');
-      const text = kind === 'selection' ? page.selection : page.text;
-      if (!text.trim()) throw new Error(kind === 'selection' ? 'Select some text on the page first.' : 'There is no readable text on this page.');
-      const others = contexts.filter((c) => !(c.kind === kind && c.url === page.url));
+      const { context, truncated } = await readTab(kind);
+      const others = contexts.filter((c) => !(c.kind === kind && c.url === context.url));
       if (others.length >= MAX_CONTEXTS) throw new Error(`You can share up to ${MAX_CONTEXTS} pages or selections at once. Remove one with × first.`);
-      contexts = [...others, { kind, title: page.title, url: page.url, text }];
+      contexts = [...others, context];
       renderChips();
-      status.textContent = kind === 'page' && page.truncated ? 'The page is long: the first part was added.' : '';
+      status.textContent = kind === 'page' && truncated ? 'The page is long: the first part was added.' : '';
       input.focus();
       return true;
     } catch (e) {
-      const msg = errorText(e);
-      // Chrome only lets the extension read a page after you invoke it on that page.
-      status.textContent = /Cannot access|permission|activeTab|extensions gallery|chrome:/i.test(msg)
-        ? 'Chrome has not allowed AIOS to read this page yet. Click the AIOS icon (or press Ctrl+Shift+Y) while on that page, or right-click it and choose “Ask AIOS about this page”.'
-        : msg;
+      status.textContent = errorText(e);
       return false;
     }
   }
@@ -390,12 +405,21 @@ async function tasksView(view: HTMLElement) {
   }
 
   send.addEventListener('click', async () => {
-    const description = text.value.trim();
-    if (description.length < 5) return void (status.textContent = 'Write at least a few words.');
+    const question = text.value.trim();
+    if (question.length < 5) return void (status.textContent = 'Write at least a few words.');
     send.disabled = true;
     status.textContent = '';
     try {
+      let description = question;
+      // "Summarize this article": the agent works on the server and cannot see your browser, so the tab is read here and sent along.
+      if (settings.autoRead !== false && looksLikePageQuestion(question)) {
+        status.textContent = 'Reading and scrolling the current tab…';
+        const { context } = await readTab('page');
+        description = buildTaskDescription(question, [context]);
+        status.textContent = `Sending the task with “${context.title || hostOf(context.url)}”…`;
+      }
       const t = await client.createTask(description);
+      status.textContent = '';
       text.value = '';
       open.add(t.id);
       await load();
@@ -415,7 +439,7 @@ async function tasksView(view: HTMLElement) {
   });
 
   view.append(h('div', { class: 'scroll stack' },
-    h('div', { class: 'card stack' }, text, h('div', { class: 'row' }, h('span', { class: 'small muted grow' }, 'Tasks run in the background.'), send), status),
+    h('div', { class: 'card stack' }, text, h('div', { class: 'row' }, h('span', { class: 'small muted grow' }, 'Tasks run in the background. Say “this tab” or “this article” and the page you are on is included.'), send), status),
     list));
   await load();
   // Refresh while something is working (and the panel is visible); stay quiet otherwise.

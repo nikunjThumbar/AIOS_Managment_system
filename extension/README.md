@@ -4,14 +4,14 @@ Use your company's AIOS agents from any web page.
 
 - **Chat** with any agent in Chrome's side panel. The panel stays open as you switch tabs. Just say what you want: *"check this tab and summarize the article"* and the extension reads the current tab for you (scrolling through it so the whole article loads), then answers in the chat. You can also share the page, the selected text or a screenshot with one click.
 - **Right-click** selected text or a page and choose *Ask AIOS…*.
-- **Tasks**: describe the work; AIOS picks the right agent or team and shows the result.
+- **Tasks**: describe the work; AIOS picks the right agent or team and shows the result. Say "this tab" or "this article" (for example *"summarize blog article"*) and the page you are on is read and sent with the task, because the agents work on the server and cannot see your browser.
 - **Approvals**: a red number on the toolbar icon shows how many agent actions (emails, data changes) wait for you. Review them and approve or reject from the panel; you get a desktop notification when a new one arrives.
 
 It needs Chrome 116 or newer (or Edge, Brave and other Chromium browsers).
 
 ## Install (for colleagues)
 
-1. Download `releases/aios-extension-v0.1.2.zip` and unzip it to a folder you will keep (for example `C:\AIOS-extension`). Chrome reads the extension from that folder, so do not delete it.
+1. Download `releases/aios-extension-v0.1.3.zip` and unzip it to a folder you will keep (for example `C:\AIOS-extension`). Chrome reads the extension from that folder, so do not delete it.
 2. In Chrome open `chrome://extensions`, switch on **Developer mode** (top right), press **Load unpacked** and choose the unzipped folder.
 3. Pin the extension (puzzle icon, then the pin) so the **A** icon is always visible.
 4. The settings page opens by itself. In **AIOS → Settings → Browser extension** create a token, copy it, and paste it with your AIOS address into the extension.

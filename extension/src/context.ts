@@ -19,6 +19,20 @@ export interface PageContext {
 const START = '[Web page context';
 const END = '[End of web page context]';
 
+/** The fenced page blocks; the pages share whatever room is left after the question. */
+function pageBlocks(contexts: PageContext[], reserved: number): string {
+  const used = contexts.slice(0, MAX_CONTEXTS);
+  const room = MAX_MESSAGE_CHARS - reserved;
+  const each = used.length ? Math.min(MAX_CONTEXT_CHARS, Math.floor(room / used.length) - HEADER_ROOM) : 0;
+  return used
+    .map(
+      (c) =>
+        `${START} — ${c.kind === 'selection' ? 'selected text from ' : ''}"${c.title.replace(/"/g, "'").slice(0, 120)}" — ${c.url.slice(0, 300)}]\n` +
+        `${c.text.slice(0, Math.max(0, each))}\n${END}\n\n`,
+    )
+    .join('');
+}
+
 /**
  * Page text goes first, clearly fenced, so the agent knows which part is the person's question.
  * The question is always kept whole: the pages share whatever room is left, so several long pages
@@ -26,15 +40,14 @@ const END = '[End of web page context]';
  */
 export function buildMessage(question: string, contexts: PageContext[]): string {
   const q = question.trim().slice(0, MAX_QUESTION_CHARS);
-  const used = contexts.slice(0, MAX_CONTEXTS);
-  const room = MAX_MESSAGE_CHARS - q.length;
-  const each = used.length ? Math.min(MAX_CONTEXT_CHARS, Math.floor(room / used.length) - HEADER_ROOM) : 0;
-  const blocks = used.map(
-    (c) =>
-      `${START} — ${c.kind === 'selection' ? 'selected text from ' : ''}"${c.title.replace(/"/g, "'").slice(0, 120)}" — ${c.url.slice(0, 300)}]\n` +
-      `${c.text.slice(0, Math.max(0, each))}\n${END}\n\n`,
-  );
-  return blocks.join('') + q;
+  return pageBlocks(contexts, q.length) + q;
+}
+
+/** For tasks: the question comes first (it becomes the task's title), then the page it is about. */
+export function buildTaskDescription(question: string, contexts: PageContext[]): string {
+  const q = question.trim().slice(0, MAX_QUESTION_CHARS);
+  const blocks = pageBlocks(contexts, q.length + 2).trimEnd();
+  return blocks ? `${q}\n\n${blocks}` : q;
 }
 
 export interface ParsedMessage {
@@ -66,6 +79,8 @@ export function looksLikePageQuestion(message: string): boolean {
     new RegExp(`\\b(?:this|current|open|active|opened|the (?:open|current|active)|my (?:current|open))\\s+${thing}\\b`).test(m) ||
     new RegExp(`\\b(?:on|in|from|of) the ${thing}\\b`).test(m) ||
     /\b(?:summari[sz]e|summary of|tl;?dr|key points (?:of|from)|read|check|analy[sz]e|explain|translate)\s+(?:this|it|that)\b/.test(m) ||
+    // "summarize blog article", "read the post", "check tab": a reading verb straight onto the thing itself.
+    new RegExp(`\\b(?:summari[sz]e|summary of|analy[sz]e|review|read|check|extract from)\\s+(?:the\\s+)?(?:blog\\s+|news\\s+)?${thing}\\b`).test(m) ||
     /\bthe article\b/.test(m)
   );
 }

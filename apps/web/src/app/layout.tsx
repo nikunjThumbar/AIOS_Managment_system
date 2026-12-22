@@ -18,7 +18,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-full">{children}</body>
+      {/* Browser extensions (ColorZilla, password managers, translators…) add attributes to <body> before React loads;
+          that is harmless, so React is told not to warn about it. */}
+      <body className="min-h-full" suppressHydrationWarning>{children}</body>
     </html>
   );
 }

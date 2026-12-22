@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMessage, hostOf, looksLikePageQuestion, MAX_CONTEXT_CHARS, MAX_CONTEXTS, MAX_MESSAGE_CHARS, MAX_QUESTION_CHARS, parseMessage } from '../src/context.js';
+import { buildMessage, buildTaskDescription, hostOf, looksLikePageQuestion, MAX_CONTEXT_CHARS, MAX_CONTEXTS, MAX_MESSAGE_CHARS, MAX_QUESTION_CHARS, parseMessage } from '../src/context.js';
 
 const page = { kind: 'page' as const, title: 'Pricing "2026"', url: 'https://example.com/pricing?x=1', text: 'Plan A costs 10 USD.' };
 
@@ -73,6 +73,11 @@ describe('looksLikePageQuestion', () => {
     'extract the dates from the page',
     'analyze it',
     'what is on the active tab?',
+    'Summarize blog article',
+    'summarise article',
+    'read the blog post and give me the main points',
+    'review the page for spelling mistakes',
+    'check tab',
   ])('reads the tab for: %s', (message) => {
     expect(looksLikePageQuestion(message)).toBe(true);
   });
@@ -85,8 +90,30 @@ describe('looksLikePageQuestion', () => {
     'Explain how photosynthesis works',
     'Write a short article about cats',
     'How do I open a new tab in Chrome?',
+    'Write a blog article about remote work',
+    'Review the quarterly budget and list the risks',
+    'Check the grammar of: I has a apple',
     '',
   ])('does not read the tab for: %s', (message) => {
     expect(looksLikePageQuestion(message)).toBe(false);
+  });
+});
+
+describe('buildTaskDescription', () => {
+  const page = { kind: 'page' as const, title: 'Blog: remote work', url: 'https://blog.example.com/remote', text: 'Remote work grew 40%.' };
+
+  it('puts the question first (it becomes the task title) and the page after it', () => {
+    const d = buildTaskDescription('summarize blog article', [page]);
+    expect(d.startsWith('summarize blog article\n\n[Web page context')).toBe(true);
+    expect(d).toContain('Remote work grew 40%.');
+    expect(d.endsWith('[End of web page context]')).toBe(true);
+  });
+
+  it('is just the question when there is no page, and stays inside the size limit with long pages', () => {
+    expect(buildTaskDescription('  plan the move  ', [])).toBe('plan the move');
+    const huge = { ...page, text: 'x'.repeat(50_000) };
+    const d = buildTaskDescription('q'.repeat(MAX_QUESTION_CHARS), [huge, huge, huge, huge]);
+    expect(d.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
+    expect(d.startsWith('q'.repeat(100))).toBe(true);
   });
 });
