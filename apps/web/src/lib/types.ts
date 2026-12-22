@@ -138,6 +138,8 @@ export interface EvalResultRow { id: string; prompt: string; expectation: string
 export interface EvalRunDetail extends RunSummary { results: EvalResultRow[]; regressions: number; change: number | null; previous: { id: string; versionNumber: number; avgScore: number | null; passRate: number | null } | null; testSet: { id: string; name: string; agent: { name: string } } }
 export interface RoutingRank { id: string; name: string; score: number; excluded: boolean; qualitySource: "evaluations" | "tier"; estCostPerCallUsd: number; avgLatencyMs: number | null; calls: number; why: string }
 export interface RoutingOverview { mode: string; modes: { id: string; label: string }[]; untiered: string[]; tiers: { tier: "fast" | "balanced" | "strong"; usedTier: string | null; ranking: RoutingRank[] }[] }
+export interface Expense { id: string; name: string; vendor: string | null; amountUsd: number; period: "monthly" | "yearly" | "one_time"; active: boolean; monthlyEquivalentUsd: number; thisMonthUsd: number }
+export interface ExpenseList { items: Expense[]; monthlyRecurringUsd: number; thisMonthSubscriptionsUsd: number; modelUsageUsd: number; totalThisMonthUsd: number }
 export interface Budget { month: string; budgetUsd: number | null; hardStop: boolean; spentUsd: number; forecastUsd: number; usedPercent: number | null; daysLeft: number }
 
 export interface ControlStatus { halted: boolean; haltedAt: string | null; pendingApprovals: number; runs: LiveRun[] }

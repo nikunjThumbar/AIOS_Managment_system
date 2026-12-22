@@ -6,6 +6,7 @@ import { useSession } from "@/components/session";
 import { AlertList } from "@/components/alerts";
 import { Bars } from "@/components/bars";
 import { RoutingPanel } from "@/components/routing-panel";
+import { AlertEmailsSwitch, ExpensesPanel } from "@/components/expenses-panel";
 import { Empty, ErrorBox, PageHeader } from "@/components/ui";
 import { usd, type Budget, type Overview } from "@/lib/types";
 
@@ -110,6 +111,8 @@ export default function CostPage() {
           ) : <p className="text-xs text-zinc-500">An administrator sets the budget.</p>}
         </section>
       )}
+      <AlertEmailsSwitch />
+      <ExpensesPanel />
       <RoutingPanel />
       {daily.length > 0 && <section className="card"><h2 className="mb-2 text-sm font-medium">Cost per day (last 30 days)</h2><Bars label="Cost per day" color="bg-emerald-500" format={usd} data={daily.map((d) => ({ label: d.date, value: d.costUsd }))} /></section>}
       {stats && (

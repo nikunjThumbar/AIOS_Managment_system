@@ -37,6 +37,10 @@ model Organization {
   /// When true, agents stop starting runs once the month's budget is used up.
   /// How tasks choose among models of the right tier: fixed | balanced | cheapest | fastest | quality.
   routingMode          String                @default("balanced")
+  /// Email owners and admins when an alert fires (needs SMTP_URL).
+  alertEmails          Boolean               @default(false)
+  expenses             Expense[]
+  alertDeliveries      AlertDelivery[]
   hardBudgetStop       Boolean               @default(false)
   testSets             TestSet[]
   evalRuns             EvalRun[]
@@ -546,4 +550,33 @@ model MemoryItem {
   organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, scope, agentId])
+}
+
+/// A fixed cost that is not a model call: a subscription, licence or one-off purchase.
+model Expense {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  vendor         String?
+  amountUsd      Float
+  period         String // monthly | yearly | one_time
+  startedAt      DateTime     @default(now())
+  active         Boolean      @default(true)
+  notes          String?
+  createdById    String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, active])
+}
+
+/// Remembers which alert emails were sent, so each alert is mailed once per period.
+model AlertDelivery {
+  id             String       @id @default(cuid())
+  organizationId String
+  alertKey       String
+  sentAt         DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, alertKey])
 }
