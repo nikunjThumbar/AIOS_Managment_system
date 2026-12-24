@@ -3,7 +3,6 @@ node_modules/
 dist/
 coverage/
 *.tsbuildinfo
-.env
 *.db
 *.db-journal
 *.db-wal
@@ -21,3 +20,4 @@ apps/api/test-storage/
 extension/dist/
 extension/node_modules/
 apps/web/public/__ext/
+config.bat

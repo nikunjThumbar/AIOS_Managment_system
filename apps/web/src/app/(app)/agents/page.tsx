@@ -8,7 +8,7 @@ import { api, hasRole } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { Empty, ErrorBox, Notice, PageHeader } from "@/components/ui";
 import { AgentConfigFields, readConfig } from "@/components/agent-config-form";
-import { AGENT_TEMPLATES, STATUS_STYLE, type Agent, type AiModel, type DataSource, type KnowledgeCollection } from "@/lib/types";
+import { AGENT_TEMPLATES, STATUS_STYLE, type Agent, type AiModel, type DataSource, type KnowledgeCollection, type Integration } from "@/lib/types";
 
 export default function AgentsPage() {
   const me = useSession();
@@ -18,13 +18,14 @@ export default function AgentsPage() {
   const [models, setModels] = useState<AiModel[]>([]);
   const [dataSources, setDataSources] = useState<DataSource[]>([]);
   const [collections, setCollections] = useState<KnowledgeCollection[]>([]);
+  const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [creating, setCreating] = useState(false);
   const [template, setTemplate] = useState(-1);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([api<Agent[]>("/agents"), api<AiModel[]>("/models"), api<DataSource[]>("/data-sources"), api<KnowledgeCollection[]>("/knowledge/collections")])
-      .then(([a, m, d, k]) => { setAgents(a); setModels(m); setDataSources(d); setCollections(k); })
+    Promise.all([api<Agent[]>("/agents"), api<AiModel[]>("/models"), api<DataSource[]>("/data-sources"), api<KnowledgeCollection[]>("/knowledge/collections"), api<Integration[]>("/integrations")])
+      .then(([a, m, d, k, n]) => { setAgents(a); setModels(m); setDataSources(d); setCollections(k); setIntegrations(n); })
       .catch((e: Error) => setError(e.message));
   }, []);
 
@@ -92,7 +93,7 @@ export default function AgentsPage() {
             <div><label className="label" htmlFor="role">Role</label><input className="input" id="role" name="role" required minLength={2} defaultValue={t?.role} placeholder="e.g. a research specialist" /></div>
           </div>
           <div><label className="label" htmlFor="description">Description (optional)</label><input className="input" id="description" name="description" /></div>
-          <AgentConfigFields models={models} dataSources={dataSources} collections={collections} defaults={{ instructions: t?.instructions, tools: t?.tools }} />
+          <AgentConfigFields models={models} dataSources={dataSources} collections={collections} integrations={integrations} defaults={{ instructions: t?.instructions, tools: t?.tools }} />
           <div className="flex justify-end"><button className="btn">Create agent (as Draft)</button></div>
         </form>
       )}

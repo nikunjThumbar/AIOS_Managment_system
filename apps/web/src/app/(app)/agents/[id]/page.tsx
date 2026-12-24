@@ -13,6 +13,7 @@ import { AgentConfigFields, readConfig } from "@/components/agent-config-form";
 import {
   AGENT_TOOLS, STATUS_STYLE, metaLine, timeAgo,
   type Agent, type AgentStatus, type AiModel, type DataSource, type KnowledgeCollection, type ConversationDetail, type ConversationSummary, type RunResult, type Source, type ResearchStep,
+  type Integration,
 } from "@/lib/types";
 
 type Msg = { id?: string; rating?: number | null; role: "user" | "assistant"; content: string; meta?: string; sources?: Source[]; steps?: ResearchStep[]; images?: string[] };
@@ -33,6 +34,7 @@ export default function AgentDetail() {
   const [models, setModels] = useState<AiModel[]>([]);
   const [dataSources, setDataSources] = useState<DataSource[]>([]);
   const [collections, setCollections] = useState<KnowledgeCollection[]>([]);
+  const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [chat, setChat] = useState<Msg[]>([]);
@@ -45,7 +47,7 @@ export default function AgentDetail() {
   const endRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(
-    () => Promise.all([api<Agent>(`/agents/${id}`), api<AiModel[]>("/models"), api<DataSource[]>("/data-sources"), api<KnowledgeCollection[]>("/knowledge/collections")]).then(([a, m, d, k]) => { setAgent(a); setModels(m); setDataSources(d); setCollections(k); }),
+    () => Promise.all([api<Agent>(`/agents/${id}`), api<AiModel[]>("/models"), api<DataSource[]>("/data-sources"), api<KnowledgeCollection[]>("/knowledge/collections"), api<Integration[]>("/integrations")]).then(([a, m, d, k, n]) => { setAgent(a); setModels(m); setDataSources(d); setCollections(k); setIntegrations(n); }),
     [id],
   );
   const loadConvos = useCallback(
@@ -204,12 +206,12 @@ export default function AgentDetail() {
             </div>
             {editing && current ? (
               <form onSubmit={saveVersion} className="space-y-3">
-                <AgentConfigFields models={models} dataSources={dataSources} collections={collections} defaults={{
+                <AgentConfigFields models={models} dataSources={dataSources} collections={collections} integrations={integrations} defaults={{
                   instructions: current.instructions, aiModelId: current.aiModelId,
                   temperature: current.temperature ?? undefined, maxOutputTokens: current.maxOutputTokens ?? undefined, webSearch: current.webSearch, reasoning: current.reasoning ?? undefined, tools: current.tools ?? [], fallbackModelIds: current.fallbackModelIds ?? [],
                   maxCostUsd: current.maxCostUsd ?? undefined, maxSteps: current.maxSteps ?? undefined, maxRuntimeSec: current.maxRuntimeSec ?? undefined,
                   allowedEmailDomains: current.allowedEmailDomains ?? [], allowedApiHosts: current.allowedApiHosts ?? [],
-                  approveAllActions: current.approveAllActions, dataSourceIds: current.dataSourceIds ?? [], knowledgeCollectionIds: current.knowledgeCollectionIds ?? [],
+                  approveAllActions: current.approveAllActions, dataSourceIds: current.dataSourceIds ?? [], knowledgeCollectionIds: current.knowledgeCollectionIds ?? [], integrationIds: current.integrationIds ?? [],
                 }} />
                 <input className="input" name="changeNote" placeholder="What changed? (optional)" aria-label="Change note" />
                 <div className="flex justify-end gap-2">
@@ -228,6 +230,7 @@ export default function AgentDetail() {
                   current.allowedApiHosts?.length && `APIs only at ${current.allowedApiHosts.join(", ")}`,
                   current.approveAllActions && "everything needs approval",
                   current.dataSourceIds?.length && `data: ${current.dataSourceIds.map((sid) => dataSources.find((d) => d.id === sid)?.name ?? "removed source").join(", ")}`,
+                  current.integrationIds?.length && `connected: ${current.integrationIds.map((iid) => integrations.find((x) => x.id === iid)?.name ?? "removed").join(", ")}`,
                   current.knowledgeCollectionIds?.length && `knowledge: ${current.knowledgeCollectionIds.map((cid) => collections.find((c) => c.id === cid)?.name ?? "removed collection").join(", ")}`,
                 ].filter(Boolean).join(" · ") || "Standard (risky actions need approval)"}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Limits</dt><dd>{[

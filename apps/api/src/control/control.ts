@@ -28,6 +28,7 @@ import {
 } from '../tools/action-tools.js';
 import { RunRegistry } from './runs.js';
 import { DataSourceService } from './data-sources.js';
+import { IntegrationService } from '../integrations/integrations.service.js';
 import nodemailer from 'nodemailer';
 import type { Approval } from '../generated/prisma/client.js';
 
@@ -60,6 +61,7 @@ export class ApprovalService {
     private readonly db: PrismaService,
     private readonly audit: AuditService,
     private readonly sources: DataSourceService,
+    private readonly integrations: IntegrationService,
   ) {}
 
   /** The agent's current policy and data sources, used to re-check a request when a person edits and approves it. */
@@ -73,7 +75,11 @@ export class ApprovalService {
           where: { id: agent.currentVersionId },
         })
       : null;
-    return { policy: policyOf(v), sourceIds: idsOf(v?.dataSourceIds) };
+    return {
+      policy: policyOf(v),
+      sourceIds: idsOf(v?.dataSourceIds),
+      integrationIds: idsOf(v?.integrationIds),
+    };
   }
 
   /** Tells the organization's owners and admins by email (when an email server is set up) that something waits for them. */
@@ -159,11 +165,25 @@ export class ApprovalService {
       );
     const input = parsed.data as Record<string, unknown>;
     // An edited request must still respect the agent's policy.
-    const { policy, sourceIds } = await this.policyFor(a.agentId);
+    const { policy, sourceIds, integrationIds } = await this.policyFor(
+      a.agentId,
+    );
     try {
       checkPolicy(tool, input, policy);
     } catch (e) {
       throw new BadRequestException((e as Error).message);
+    }
+    // An integration action may only use a connection the agent was given (even if the approver edited the name).
+    if (tool === 'mcp_call' || tool === 'send_slack') {
+      const wanted = String(input.server ?? input.integration);
+      const allowed = await this.integrations.forAgent(
+        a.organizationId,
+        integrationIds,
+      );
+      if (!allowed.some((i) => i.name === wanted))
+        throw new BadRequestException(
+          `This agent may not use the integration "${wanted}"`,
+        );
     }
     // Claim it first, so a double click cannot run it twice.
     const claimed = await this.db.approval.updateMany({
@@ -184,8 +204,16 @@ export class ApprovalService {
     let result: unknown = null;
     let error: string | null = null;
     try {
-      result = await executeAction(tool, input, (n) =>
-        this.sources.resolve(a.organizationId, n, sourceIds),
+      result = await executeAction(
+        tool,
+        input,
+        (n) => this.sources.resolve(a.organizationId, n, sourceIds),
+        {
+          callMcp: (s, t, args) =>
+            this.integrations.callMcp(a.organizationId, s, t, args),
+          postSlack: (n, text) =>
+            this.integrations.postSlack(a.organizationId, n, text),
+        },
       );
     } catch (e) {
       status = 'FAILED';

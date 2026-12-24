@@ -16,7 +16,7 @@ export interface AgentVersion {
   id: string; version: number; instructions: string; aiModelId: string; temperature: number | null;
   maxOutputTokens: number | null; webSearch: boolean; reasoning: string | null; tools: string[] | null; fallbackModelIds: string[] | null; changeNote: string | null;
   maxCostUsd: number | null; maxSteps: number | null; maxRuntimeSec: number | null;
-  allowedEmailDomains: string[] | null; allowedApiHosts: string[] | null; approveAllActions: boolean; dataSourceIds: string[] | null; knowledgeCollectionIds: string[] | null; createdAt: string; aiModel: { id: string; displayName: string };
+  allowedEmailDomains: string[] | null; allowedApiHosts: string[] | null; approveAllActions: boolean; dataSourceIds: string[] | null; knowledgeCollectionIds: string[] | null; integrationIds: string[] | null; createdAt: string; aiModel: { id: string; displayName: string };
 }
 
 export interface Agent {
@@ -239,3 +239,8 @@ export const STEP_STYLE: Record<StepStatus | RunStatus, string> = {
   PAUSED: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
   WAITING: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300",
 };
+
+export interface Integration {
+  id: string; type: "mcp" | "slack"; name: string; url: string | null; hasSecret: boolean; enabled: boolean; requireApproval: boolean;
+  tools: { name: string; description: string }[]; lastCheckedAt: string | null; lastError: string | null; createdAt: string;
+}

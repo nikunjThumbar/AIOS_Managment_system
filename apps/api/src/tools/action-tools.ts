@@ -30,7 +30,12 @@ export const ALL_TOOL_NAMES = [
 ] as const;
 export type Risk = 'low' | 'medium' | 'high';
 
-export const TOOL_RISK: Record<(typeof ALL_TOOL_NAMES)[number], Risk> = {
+export const TOOL_RISK: Record<
+  (typeof ALL_TOOL_NAMES)[number] | 'mcp_call' | 'send_slack',
+  Risk
+> = {
+  mcp_call: 'high', // a tool on a connected system (MCP server): unknown effect
+  send_slack: 'high', // posts to a Slack channel
   web_search: 'low',
   read_page: 'low',
   wikipedia: 'low',
@@ -57,6 +62,15 @@ export const actionSchemas = {
       .max(20_000)
       .optional()
       .describe('Request body, usually JSON text'),
+  }),
+  mcp_call: z.object({
+    server: z.string().min(1).max(60),
+    tool: z.string().min(1).max(100),
+    arguments: z.record(z.string(), z.unknown()).default({}),
+  }),
+  send_slack: z.object({
+    integration: z.string().min(1).max(60),
+    text: z.string().min(1).max(3_000),
   }),
   send_email: z.object({
     to: z.string().email().describe('Recipient email address'),
@@ -160,6 +174,10 @@ export function checkPolicy(
 
 /** How a step needing approval is described to the approver. */
 export function summarize(name: ActionName, input: Record<string, unknown>) {
+  if (name === 'mcp_call')
+    return `Use ${input.tool} on ${input.server}: ${JSON.stringify(input.arguments ?? {}).slice(0, 140)}`;
+  if (name === 'send_slack')
+    return `Post to Slack (${input.integration}): ${String(input.text).replace(/\s+/g, ' ').slice(0, 140)}`;
   if (name === 'send_email')
     return `Send email to ${input.to}: "${input.subject}"`;
   if (name === 'database_query')
@@ -205,11 +223,30 @@ const HEADER_BLOCKLIST =
   /^(host|cookie|authorization|proxy-authorization|x-forwarded-for)$/i;
 
 /** Carries out an action. Called directly for medium risk, and by the approval inbox after a person approves. */
+export interface IntegrationRunner {
+  callMcp(
+    server: string,
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown>;
+  postSlack(integration: string, text: string): Promise<unknown>;
+}
+
 export async function executeAction(
   name: ActionName,
   raw: unknown,
   resolveSource: (name: string) => Promise<ResolvedSource>,
+  integrations?: IntegrationRunner,
 ) {
+  if (name === 'mcp_call' || name === 'send_slack') {
+    if (!integrations) throw new Error('Integrations are not available here');
+    if (name === 'mcp_call') {
+      const input = actionSchemas.mcp_call.parse(raw);
+      return integrations.callMcp(input.server, input.tool, input.arguments);
+    }
+    const input = actionSchemas.send_slack.parse(raw);
+    return integrations.postSlack(input.integration, input.text);
+  }
   if (name === 'database_query') {
     const input = actionSchemas.database_query.parse(raw);
     return runQuery(await resolveSource(input.source), input.sql);

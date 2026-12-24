@@ -28,6 +28,9 @@ import { AuditService } from '../audit/audit.js';
 import { AgentRunnerService } from './agent-runner.service.js';
 import { SPECIALISTS } from './specialists.js';
 import { ALL_TOOL_NAMES } from '../tools/action-tools.js';
+
+/** An agent can use at most this many integrations (each MCP tool is one more tool for the model). */
+const MAX_INTEGRATIONS_PER_AGENT = 5;
 import { RunRegistry } from '../control/runs.js';
 import { hasBuiltInSearch } from '../models/provider-adapters.js';
 import { Auth, MinRole, type AuthContext } from '../common/auth.decorators.js';
@@ -87,6 +90,11 @@ class VersionConfigDto {
   @ArrayMaxSize(50)
   @IsString({ each: true })
   knowledgeCollectionIds?: string[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_INTEGRATIONS_PER_AGENT)
+  @IsString({ each: true })
+  integrationIds?: string[];
 }
 
 class CreateAgentDto extends VersionConfigDto {

@@ -23,6 +23,10 @@ import {
   type ActionToolContext,
 } from '../tools/action-tools.js';
 import { RunStopped } from '../control/runs.js';
+import {
+  buildIntegrationTools,
+  type IntegrationToolContext,
+} from '../tools/integration-tools.js';
 import { JUDGE_MARK, mockJudge } from '../evaluations/judge.js';
 import {
   buildKnowledgeTools,
@@ -95,6 +99,8 @@ export interface GenerateRequest {
   actionContext?: Omit<ActionToolContext, 'trace'>;
   /** Company knowledge and shared memory this agent may use (search_knowledge, recall_memory, remember). */
   knowledgeContext?: Omit<KnowledgeToolContext, 'trace'>;
+  /** Connected systems this agent may use (MCP server tools, Slack). */
+  integrationContext?: Omit<IntegrationToolContext, 'trace'>;
 }
 
 type ModelWithProvider = NonNullable<
@@ -335,6 +341,8 @@ export class GatewayService {
         buildActionTools(tools, { ...req.actionContext, trace })),
       ...(req.knowledgeContext &&
         buildKnowledgeTools(tools, { ...req.knowledgeContext, trace })),
+      ...(req.integrationContext &&
+        buildIntegrationTools({ ...req.integrationContext, trace })),
     };
     const t = set[call[1]];
     if (!t?.execute)
@@ -410,7 +418,11 @@ export class GatewayService {
     const started = Date.now();
     // Image models answer with pictures; they don't take part in tool loops.
     const imageOut = model.supportsImageOutput;
-    const useTools = !imageOut && (opts.builtIn || opts.tools.length > 0);
+    const useTools =
+      !imageOut &&
+      (opts.builtIn ||
+        opts.tools.length > 0 ||
+        !!req.integrationContext?.integrations.length);
     // Policy limits stop the run from inside; the kill switch and Stop buttons arrive through req.abortSignal.
     const limitStop = new AbortController();
     const maxCost = req.limits?.maxCostUsd ?? null;
@@ -454,6 +466,8 @@ export class GatewayService {
         buildActionTools(opts.tools, { ...req.actionContext, trace })),
       ...(req.knowledgeContext &&
         buildKnowledgeTools(opts.tools, { ...req.knowledgeContext, trace })),
+      ...(req.integrationContext &&
+        buildIntegrationTools({ ...req.integrationContext, trace })),
     };
     let result: Awaited<ReturnType<typeof generateText>>;
     try {

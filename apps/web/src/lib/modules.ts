@@ -1,4 +1,4 @@
-import { Bot, Workflow, Cpu, Activity, Wallet, ShieldCheck, Brain, Hand, type LucideIcon } from "lucide-react";
+import { Bot, Workflow, Cpu, Activity, Wallet, ShieldCheck, Brain, Hand, Plug, type LucideIcon } from "lucide-react";
 
 export interface AiosModule {
   slug: string;
@@ -31,6 +31,9 @@ export const MODULES: AiosModule[] = [
   { slug: "memory", name: "Memory", icon: Brain, phase: 4,
     summary: "Shared company knowledge, task history and decisions so agents work consistently.",
     features: ["Document knowledge base with search", "Shared facts and decisions", "Memory scopes per agent, team, company", "Human review of what agents remember"] },
+  { slug: "integrations", name: "Integrations", icon: Plug, phase: 6,
+    summary: "Connect outside systems: tools from MCP servers and Slack messages, under your approval rules.",
+    features: ["MCP servers as agent tools", "Slack messages", "Per-agent access", "Approval before every call by default"] },
   { slug: "control", name: "Control Center", icon: Hand, phase: 2,
     summary: "Review decisions, approve sensitive actions, intervene and stop agents at any time.",
     features: ["Approval inbox", "Live runs view", "Pause, edit and resume runs", "Kill switch for one run, one agent, or all"] },

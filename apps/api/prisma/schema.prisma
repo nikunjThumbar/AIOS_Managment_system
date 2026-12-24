@@ -61,6 +61,7 @@ model Organization {
   knowledgeCollections KnowledgeCollection[]
   memoryItems          MemoryItem[]
   apiRuns              ApiRun[]
+  integrations         Integration[]
 }
 
 model Membership {
@@ -173,7 +174,8 @@ model AgentVersion {
   allowedApiHosts        Json? // policy: http_request only to these hosts (and their subdomains); null/empty = any public host
   approveAllActions      Boolean     @default(false) // policy: API calls, database queries and file reads also wait for approval
   dataSourceIds          Json? // policy: data sources the agent may read
-  knowledgeCollectionIds Json? // policy: knowledge collections the agent may search
+  knowledgeCollectionIds Json?
+  integrationIds         Json? // policy: knowledge collections the agent may search
   changeNote             String?
   createdById            String
   createdAt              DateTime    @default(now())
@@ -612,4 +614,28 @@ model ApiRun {
   @@unique([tokenId, idempotencyKey])
   @@index([organizationId, createdAt])
   @@index([tokenId, status])
+}
+
+/// A connection to an outside system an agent may use: an MCP server (tools) or a Slack webhook (messages).
+model Integration {
+  id              String       @id @default(cuid())
+  organizationId  String
+  type            String // mcp | slack
+  name            String
+  /// MCP server address (not secret). Slack webhooks keep their address in secretEnc.
+  url             String?
+  /// Encrypted JSON: MCP request headers (for example an API key), or the Slack webhook address.
+  secretEnc       String?
+  enabled         Boolean      @default(true)
+  /// When true, every call waits for a person's approval; otherwise it runs at once and shows in the run steps.
+  requireApproval Boolean      @default(true)
+  /// MCP: the tools the server offered when last checked.
+  toolsCache      Json?
+  lastCheckedAt   DateTime?
+  lastError       String?
+  createdById     String
+  createdAt       DateTime     @default(now())
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
 }

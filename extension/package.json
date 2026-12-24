@@ -5,7 +5,7 @@
   "type": "module",
   "description": "AIOS Assistant: use your company's AIOS agents from any page in Chrome.",
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node init && node build.mjs",
     "watch": "node build.mjs --watch",
     "zip": "node build.mjs --zip",
     "icons": "node scripts/make-icons.mjs",
