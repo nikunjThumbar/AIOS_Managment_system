@@ -60,6 +60,7 @@ model Organization {
   attachments          Attachment[]
   knowledgeCollections KnowledgeCollection[]
   memoryItems          MemoryItem[]
+  apiRuns              ApiRun[]
 }
 
 model Membership {
@@ -464,19 +465,23 @@ model DataSource {
 
 /// A personal access token (for the browser extension). Only its hash is stored; the token is shown once when created.
 model ApiToken {
-  id             String       @id @default(cuid())
-  userId         String
-  organizationId String
-  name           String
-  tokenHash      String       @unique
-  prefix         String // first characters, so a person can recognise which token is which
-  scope          String       @default("extension")
-  createdAt      DateTime     @default(now())
-  lastUsedAt     DateTime?
-  expiresAt      DateTime?
-  revokedAt      DateTime?
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id               String       @id @default(cuid())
+  userId           String
+  organizationId   String
+  name             String
+  tokenHash        String       @unique
+  prefix           String // first characters, so a person can recognise which token is which
+  scope            String       @default("extension") // extension | service
+  /// Service keys only: the agents this key may run (null = all). 
+  allowedAgentIds  Json?
+  /// Service keys only: encrypted secret that signs webhook callbacks.
+  webhookSecretEnc String?
+  createdAt        DateTime     @default(now())
+  lastUsedAt       DateTime?
+  expiresAt        DateTime?
+  revokedAt        DateTime?
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
 }
@@ -579,4 +584,32 @@ model AlertDelivery {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, alertKey])
+}
+
+/// A run started through the public API (/v1), possibly delivered later by webhook.
+model ApiRun {
+  id               String       @id @default(cuid())
+  organizationId   String
+  tokenId          String
+  agentId          String
+  status           String // queued | running | completed | failed
+  message          String
+  output           String?
+  error            String?
+  model            String?
+  costUsd          Float        @default(0)
+  latencyMs        Int?
+  metadata         Json?
+  idempotencyKey   String?
+  callbackUrl      String?
+  callbackStatus   String? // pending | delivered | failed
+  callbackAttempts Int          @default(0)
+  callbackError    String?
+  createdAt        DateTime     @default(now())
+  finishedAt       DateTime?
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([tokenId, idempotencyKey])
+  @@index([organizationId, createdAt])
+  @@index([tokenId, status])
 }

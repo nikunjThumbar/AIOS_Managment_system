@@ -264,7 +264,7 @@ Free / open-source only: Vercel AI SDK (Apache-2.0), Ollama for local models, fr
 - [x] Alert emails to owners and admins (once per period per alert, needs `SMTP_URL`); push notifications not built
 
 ### Phase 6 — Production (week 14+)
-- [ ] Public API + webhooks so other systems can trigger agents
+- [x] Public API + webhooks so other systems can trigger agents: API keys (admin, limited to chosen agents, rate limited), `/api/v1` run / background run / status, signed webhook callbacks with retries, idempotency keys — see `docs/API.md`
 - [ ] Integrations: Slack, Gmail/Google Workspace, MCP servers as tools
 - [ ] Multi-tenant SaaS plans and billing
 - [ ] Security hardening, backups, monitoring; deploy off XAMPP to a server

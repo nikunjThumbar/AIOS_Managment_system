@@ -44,7 +44,7 @@ function isPrivateAddress(ip: string): boolean {
   );
 }
 
-async function assertPublicUrl(raw: string) {
+export async function assertPublicUrl(raw: string) {
   let url: URL;
   try {
     url = new URL(raw);

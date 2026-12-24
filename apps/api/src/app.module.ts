@@ -22,6 +22,7 @@ import {
 } from './attachments/attachments.js';
 import { AgentsController } from './agents/agents.controller.js';
 import { UsageController } from './usage/usage.controller.js';
+import { PublicApiController } from './public-api/public-api.controller.js';
 import { ExpensesController } from './monitoring/expenses.controller.js';
 import { AlertMailer } from './monitoring/alert-mailer.js';
 import { RoutingController } from './routing/routing.controller.js';
@@ -77,6 +78,7 @@ class HealthController {
     EvaluationsController,
     RoutingController,
     ExpensesController,
+    PublicApiController,
     MemoryController,
     OrgsController,
     ModelsController,

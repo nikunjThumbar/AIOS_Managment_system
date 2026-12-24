@@ -3,12 +3,15 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
   Post,
 } from '@nestjs/common';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsIn,
   IsInt,
   IsOptional,
@@ -22,6 +25,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.js';
 import { Auth, type AuthContext } from '../common/auth.decorators.js';
+import { encrypt } from '../common/crypto.js';
+import { hasRole } from '../common/roles.js';
 
 export const TOKEN_PREFIX = 'aios_';
 export const MAX_TOKENS_PER_USER = 10;
@@ -56,7 +61,14 @@ class CreateTokenDto {
   @IsString() @MinLength(2) @MaxLength(60) name: string;
   /** Days until it stops working; omitted = no expiry. */
   @IsOptional() @IsInt() @Min(1) @Max(730) expiresInDays?: number;
-  @IsOptional() @IsIn(['extension']) scope?: 'extension';
+  /** extension = browser extension; service = public API key for other systems (admins only). */
+  @IsOptional() @IsIn(['extension', 'service']) scope?: 'extension' | 'service';
+  /** Service keys: the agents this key may run; omitted = all of them. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  agentIds?: string[];
 }
 
 const view = (t: {
@@ -67,6 +79,7 @@ const view = (t: {
   createdAt: Date;
   lastUsedAt: Date | null;
   expiresAt: Date | null;
+  allowedAgentIds?: unknown;
 }) => ({
   id: t.id,
   name: t.name,
@@ -75,6 +88,9 @@ const view = (t: {
   createdAt: t.createdAt,
   lastUsedAt: t.lastUsedAt,
   expiresAt: t.expiresAt,
+  agentIds: Array.isArray(t.allowedAgentIds)
+    ? (t.allowedAgentIds as string[])
+    : null,
 });
 
 /** Every member manages their own tokens. Tokens themselves cannot create or list tokens. */
@@ -89,9 +105,13 @@ export class TokensController {
   async list(@Auth() auth: AuthContext) {
     const rows = await this.db.apiToken.findMany({
       where: {
-        userId: auth.userId,
         organizationId: auth.organizationId,
         revokedAt: null,
+        // Everyone sees their own tokens; admins also see the workspace's service (API) keys.
+        OR: [
+          { userId: auth.userId },
+          ...(hasRole(auth.role, 'ADMIN') ? [{ scope: 'service' }] : []),
+        ],
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -101,6 +121,20 @@ export class TokensController {
   /** The token is shown once, here. Only its hash is stored. */
   @Post()
   async create(@Auth() auth: AuthContext, @Body() dto: CreateTokenDto) {
+    const service = dto.scope === 'service';
+    if (service && !hasRole(auth.role, 'ADMIN'))
+      throw new ForbiddenException('Only administrators can create API keys');
+    if (!service && dto.agentIds)
+      throw new BadRequestException('Choosing agents only applies to API keys');
+    const agentIds =
+      service && dto.agentIds?.length ? [...new Set(dto.agentIds)] : null;
+    if (agentIds) {
+      const found = await this.db.agent.count({
+        where: { id: { in: agentIds }, organizationId: auth.organizationId },
+      });
+      if (found !== agentIds.length)
+        throw new BadRequestException('One of the chosen agents was not found');
+    }
     const active = await this.db.apiToken.count({
       where: { userId: auth.userId, revokedAt: null },
     });
@@ -108,13 +142,18 @@ export class TokensController {
       throw new BadRequestException(
         `You already have ${MAX_TOKENS_PER_USER} tokens. Revoke one you no longer use.`,
       );
-    const token = `${TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
+    const token = `${TOKEN_PREFIX}${service ? 'sk_' : ''}${randomBytes(32).toString('base64url')}`;
+    const webhookSecret = service
+      ? `whsec_${randomBytes(24).toString('base64url')}`
+      : null;
     const row = await this.db.apiToken.create({
       data: {
         userId: auth.userId,
         organizationId: auth.organizationId,
         name: dto.name.trim(),
         scope: dto.scope ?? 'extension',
+        allowedAgentIds: agentIds ?? undefined,
+        webhookSecretEnc: webhookSecret ? encrypt(webhookSecret) : null,
         tokenHash: hashToken(token),
         prefix: token.slice(0, TOKEN_PREFIX.length + 4),
         expiresAt: dto.expiresInDays
@@ -129,9 +168,15 @@ export class TokensController {
       action: 'auth.token_created',
       entityType: 'api_token',
       entityId: row.id,
-      meta: { name: row.name, expires: row.expiresAt },
+      meta: {
+        name: row.name,
+        expires: row.expiresAt,
+        scope: row.scope,
+        agents: agentIds,
+      },
     });
-    return { ...view(row), token };
+    // Shown once: the key itself, and (service keys) the secret that signs webhooks.
+    return { ...view(row), token, ...(webhookSecret && { webhookSecret }) };
   }
 
   @Delete(':id')
@@ -139,9 +184,12 @@ export class TokensController {
     const t = await this.db.apiToken.findFirst({
       where: {
         id,
-        userId: auth.userId,
         organizationId: auth.organizationId,
         revokedAt: null,
+        OR: [
+          { userId: auth.userId },
+          ...(hasRole(auth.role, 'ADMIN') ? [{ scope: 'service' }] : []),
+        ],
       },
     });
     if (!t) throw new NotFoundException('Token not found');

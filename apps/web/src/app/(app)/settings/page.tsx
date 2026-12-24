@@ -4,9 +4,10 @@ import { Fragment, useCallback, useEffect, useState, type FormEvent } from "reac
 import { api, hasRole, ROLES, type Role } from "@/lib/api";
 import { useSession } from "@/components/session";
 import { ErrorBox, Notice } from "@/components/ui";
+import { ApiKeysPanel } from "@/components/api-keys-panel";
 
 interface Member { id: string; role: Role; user: { id: string; name: string; email: string } }
-interface ApiToken { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }
+interface ApiToken { id: string; name: string; prefix: string; scope?: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }
 interface AuditLog { id: string; action: string; actorType: string; actorId: string | null; meta: unknown; createdAt: string }
 
 export default function SettingsPage() {
@@ -157,9 +158,9 @@ export default function SettingsPage() {
             <p className="text-xs text-zinc-600 dark:text-zinc-400">Paste it into the extension&apos;s settings page. Treat it like a password.</p>
           </div>
         )}
-        {tokens.length > 0 && (
+        {tokens.some((t) => t.scope !== "service") && (
           <ul className="mb-3 divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
-            {tokens.map((t) => (
+            {tokens.filter((t) => t.scope !== "service").map((t) => (
               <li key={t.id} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="font-medium">{t.name}</span>
                 <code className="text-xs text-zinc-500">{t.prefix}…</code>
@@ -183,6 +184,8 @@ export default function SettingsPage() {
           <button className="btn">Create token</button>
         </form>
       </section>
+
+      {hasRole(me.role, "ADMIN") && <ApiKeysPanel />}
 
       <section className="card">
         <h2 className="mb-3 font-medium">Members of {me.organization.name}</h2>
